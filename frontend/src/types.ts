@@ -273,6 +273,26 @@ export interface AppInfo {
   platform: string;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  assetName: string;
+  assetUrl: string;
+  assetSize: number;
+  assetSha256: string;
+  notes: string;
+  publishedAt: string;
+}
+
+export interface UpdateProgress {
+  stage: string;
+  percent: number;
+  downloaded: number;
+  total: number;
+}
+
 /** Master data: code matching and SAP category maintenance. */
 export type MasterTable = 'item' | 'base' | 'category' | 'price';
 

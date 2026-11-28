@@ -26,6 +26,7 @@ export interface ToolbarProps {
   /** "14 个文件 · 导入中" and friends; the 已导入文件 module's detail line. */
   countLabel: string;
   failedCount: number;
+  hasUpdate?: boolean;
   onImport: () => void;
   onAdd: () => void;
   onFinish: () => void;
@@ -120,7 +121,31 @@ export function Toolbar(p: ToolbarProps) {
   const appActions: Action[] = [
     { key: 'master', icon: <BookOpen size={18} />, label: '主数据：维护 Item / Base / SAP 分类匹配表', onClick: p.onMaster },
     { key: 'settings', icon: <Settings size={18} />, label: '参数设定', onClick: p.onSettings },
-    { key: 'about', icon: <Info size={18} />, label: '关于', onClick: p.onAbout },
+    {
+      key: 'about',
+      icon: (
+        <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+          <Info size={18} />
+          {p.hasUpdate && (
+            <span
+              aria-label="有新版本可用"
+              style={{
+                position: 'absolute',
+                top: -2,
+                right: -3,
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: JNJ.red,
+                boxShadow: '0 0 0 1.5px #fff',
+              }}
+            />
+          )}
+        </span>
+      ),
+      label: p.hasUpdate ? '关于（发现新版本）' : '关于',
+      onClick: p.onAbout,
+    },
     { key: 'quit', icon: <Power size={18} />, label: '退出程序', onClick: p.onQuit },
   ];
 

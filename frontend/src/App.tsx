@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Spin } from 'antd';
 import { Toolbar } from './components/Toolbar';
 import { DataGrid } from './components/DataGrid';
@@ -13,7 +13,7 @@ import { DataStatusStrip, emptyTextFor, titleFor } from './components/DataStatus
 import { SummaryDialog } from './components/SummaryDialog';
 import { StagedFilesModal } from './components/StagedFilesModal';
 import { JNJ } from './theme/jnj';
-import { hasBackend } from './services/api';
+import { api, hasBackend } from './services/api';
 import { useBackendState } from './hooks/useBackendState';
 import { useTaskRunner } from './hooks/useTaskRunner';
 import { useAppActions } from './hooks/useAppActions';
@@ -21,6 +21,7 @@ import { SPLIT_BAR, TOP_MIN_HEIGHT } from './lib/split';
 import { useSplitPane } from './hooks/useSplitPane';
 import { StatusBar } from './components/StatusBar';
 import { MasterDataView } from './components/MasterDataView';
+import type { UpdateInfo } from './types';
 
 export default function App() {
   const backend = useBackendState();
@@ -30,6 +31,15 @@ export default function App() {
   const actions = useAppActions(backend, tasks);
   const split = useSplitPane();
   const [screen, setScreen] = useState<'workbench' | 'master'>('workbench');
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+
+  useEffect(() => {
+    if (!hasBackend() || typeof api.checkUpdate !== 'function') return;
+    const timer = window.setTimeout(() => {
+      api.checkUpdate().then(setUpdateInfo).catch(() => undefined);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const status = backend.status;
   const canIntegrate = Boolean(
@@ -79,6 +89,7 @@ export default function App() {
         integrationExpired={Boolean(backend.status?.integrationExpired)}
         countLabel={countLabel}
         failedCount={backend.files?.failedCount ?? backend.status?.draftFailed ?? 0}
+        hasUpdate={Boolean(updateInfo?.hasUpdate)}
         onImport={() => void actions.runImport('import')}
         onAdd={() => void actions.runImport('add')}
         onFinish={() => void actions.runFinishGlobal()}
@@ -201,7 +212,12 @@ export default function App() {
           void backend.afterChange();
         }}
       />
-      <AboutDialog open={actions.aboutOpen} onClose={actions.closeAbout} />
+      <AboutDialog
+        open={actions.aboutOpen}
+        onClose={actions.closeAbout}
+        initialUpdate={updateInfo}
+        onUpdateChecked={setUpdateInfo}
+      />
       <MergeRangeDialog
         open={actions.mergeOpen}
         globalWeeks={backend.status?.globalWeeks ?? 0}

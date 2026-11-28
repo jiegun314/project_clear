@@ -991,6 +991,36 @@ export namespace view {
 	        this.lastAction = source["lastAction"];
 	    }
 	}
+	export class UpdateInfo {
+	    currentVersion: string;
+	    latestVersion: string;
+	    hasUpdate: boolean;
+	    releaseUrl: string;
+	    assetName: string;
+	    assetUrl: string;
+	    assetSize: number;
+	    assetSha256: string;
+	    notes: string;
+	    publishedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.hasUpdate = source["hasUpdate"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.assetName = source["assetName"];
+	        this.assetUrl = source["assetUrl"];
+	        this.assetSize = source["assetSize"];
+	        this.assetSha256 = source["assetSha256"];
+	        this.notes = source["notes"];
+	        this.publishedAt = source["publishedAt"];
+	    }
+	}
 
 }
 

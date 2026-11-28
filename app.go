@@ -35,6 +35,7 @@ import (
 	"project_clear/internal/logging"
 	"project_clear/internal/service"
 	"project_clear/internal/store"
+	"project_clear/internal/update"
 
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -101,6 +102,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) boot() error {
+	update.CleanStaleExecutable("")
 	dataDir, err := config.DataDir()
 	if err != nil {
 		return err

@@ -28,10 +28,13 @@ import type {
   MasterTable,
   PriceImportResult,
   Status,
+  UpdateInfo,
 } from '../types';
 
 interface AppBindings {
   GetAppInfo(): Promise<AppInfo>;
+  CheckUpdate(): Promise<UpdateInfo>;
+  ApplyUpdate(): Promise<void>;
   GetStatus(): Promise<Status>;
   ImportFolder(): Promise<ImportResult | null>;
   AddFiles(): Promise<ImportResult | null>;
@@ -92,6 +95,8 @@ export const hasBackend = (): boolean => Boolean(window.go?.main?.App);
 
 export const api = {
   getAppInfo: () => app().GetAppInfo(),
+  checkUpdate: () => app().CheckUpdate(),
+  applyUpdate: () => app().ApplyUpdate(),
   getStatus: () => app().GetStatus(),
   importFolder: () => app().ImportFolder(),
   /** Adds files to the open Global draft (copy-on-write when it is complete). */

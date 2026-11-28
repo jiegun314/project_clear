@@ -24,6 +24,7 @@ import type {
   ImportResult,
   LogEntry,
   Status,
+  UpdateInfo,
   Week,
 } from './types';
 
@@ -57,3 +58,4 @@ export type _ConfigView = Assert<Assignable<ConfigView, Data<view.ConfigView>>>;
 export type _LogEntry = Assert<Assignable<LogEntry, Data<logging.Entry>>>;
 export type _Week = Assert<Assignable<Week, Data<mps.Week>>>;
 export type _AppConfig = Assert<Assignable<AppConfig, Data<config.Config>>>;
+export type _UpdateInfo = Assert<Assignable<UpdateInfo, Data<view.UpdateInfo>>>;

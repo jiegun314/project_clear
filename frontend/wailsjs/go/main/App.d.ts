@@ -11,6 +11,10 @@ export function ActivateWeek(arg1:string):Promise<void>;
 
 export function AddFiles():Promise<service.ImportResult>;
 
+export function ApplyUpdate():Promise<void>;
+
+export function CheckUpdate():Promise<view.UpdateInfo>;
+
 export function ClearLogs():Promise<void>;
 
 export function Commit(arg1:number):Promise<view.CommitResult>;

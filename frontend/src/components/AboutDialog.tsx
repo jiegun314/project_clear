@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Descriptions, Typography, Space } from 'antd';
+import { Modal, Descriptions, Typography, Space, Button, Alert, Progress } from 'antd';
+import { RefreshCw, Download, ExternalLink } from 'lucide-react';
 import { JNJ } from '../theme/jnj';
-import { api } from '../services/api';
-import type { AppInfo } from '../types';
+import { api, onEvent } from '../services/api';
+import { errorText } from '../lib/errors';
+import type { AppInfo, UpdateInfo, UpdateProgress } from '../types';
 
 // 关于窗口里的小机关：5 秒内在项目图标上点 8 次。
 // 这段逻辑有意保持安静——图标不显示手型光标、也没有任何悬停反馈。
@@ -18,16 +20,37 @@ const EGG_IMAGE_SIZE = 310;
 export interface AboutDialogProps {
   open: boolean;
   onClose: () => void;
+  initialUpdate?: UpdateInfo | null;
+  onUpdateChecked?: (info: UpdateInfo) => void;
 }
 
-export function AboutDialog({ open, onClose }: AboutDialogProps) {
+export function AboutDialog({ open, onClose, initialUpdate, onUpdateChecked }: AboutDialogProps) {
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(initialUpdate ?? null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateErr, setUpdateErr] = useState<string | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [checkedOnce, setCheckedOnce] = useState(false);
   const [eggOpen, setEggOpen] = useState(false);
   const eggClicks = useRef<number[]>([]);
   const eggAudio = useRef<HTMLAudioElement | null>(null);
   // 彩蛋是靠"点图标"触发的，紧接着我们会主动关掉关于窗口；这个标记让
   // "关于窗口关闭就收掉彩蛋"的清理逻辑跳过这一次有意为之的关闭。
   const eggTookOver = useRef(false);
+
+  useEffect(() => {
+    if (initialUpdate) {
+      setUpdateInfo(initialUpdate);
+    }
+  }, [initialUpdate]);
+
+  useEffect(() => {
+    const off = onEvent<UpdateProgress>('update:progress', (p) => {
+      if (p) setUpdateProgress(p);
+    });
+    return () => off();
+  }, []);
 
   const stopEggAudio = () => {
     const audio = eggAudio.current;
@@ -50,7 +73,44 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
   useEffect(() => {
     if (!open) return;
     api.getAppInfo().then(setInfo).catch(() => setInfo(null));
+    setUpdateErr(null);
   }, [open]);
+
+  const handleCheckUpdate = async () => {
+    setChecking(true);
+    setUpdateErr(null);
+    try {
+      const res = await api.checkUpdate();
+      setUpdateInfo(res);
+      setCheckedOnce(true);
+      onUpdateChecked?.(res);
+    } catch (e) {
+      setUpdateErr(errorText(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    setUpdating(true);
+    setUpdateErr(null);
+    setUpdateProgress({ stage: '正在准备下载更新…', percent: 0, downloaded: 0, total: updateInfo?.assetSize ?? 0 });
+    try {
+      await api.applyUpdate();
+    } catch (e) {
+      setUpdateErr(errorText(e));
+      setUpdating(false);
+    }
+  };
+
+  const openReleaseInBrowser = () => {
+    const url = updateInfo?.releaseUrl || 'https://github.com/jiegun314/project_clear/releases/latest';
+    if (window.runtime?.BrowserOpenURL) {
+      window.runtime.BrowserOpenURL(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   const closeEgg = () => {
     eggTookOver.current = false;
@@ -101,8 +161,115 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
             {info?.fullName ?? 'Consolidation & Loading of Enterprise Analytics for Replenishment'}
           </Typography.Text>
           <div style={{ marginTop: 6, color: JNJ.text, fontSize: 13 }}>MPS 数据整合与补货分析平台</div>
-          <div style={{ marginTop: 2, color: JNJ.textMuted, fontSize: 12 }}>版本 {info?.version ?? '—'}</div>
+          <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: JNJ.textMuted, fontSize: 12 }}>版本 {info?.version ?? '—'}</span>
+            <Button
+              size="small"
+              icon={<RefreshCw size={12} />}
+              loading={checking}
+              disabled={updating}
+              onClick={() => void handleCheckUpdate()}
+              style={{ fontSize: 12, height: 24 }}
+            >
+              检查更新
+            </Button>
+          </div>
         </div>
+
+        {updateErr && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginTop: 12 }}
+            message="自动更新未能完成"
+            description={
+              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <span style={{ fontSize: 12 }}>{updateErr}</span>
+                <Button size="small" type="link" icon={<ExternalLink size={12} />} onClick={openReleaseInBrowser} style={{ padding: 0 }}>
+                  前往 GitHub Release 页面手动下载
+                </Button>
+              </Space>
+            }
+          />
+        )}
+
+        {!updateErr && checkedOnce && updateInfo && !updateInfo.hasUpdate && (
+          <Alert
+            type="success"
+            showIcon
+            style={{ marginTop: 12 }}
+            message={`当前已是最新版本（v${updateInfo.currentVersion}）`}
+          />
+        )}
+
+        {updateInfo?.hasUpdate && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              background: JNJ.surfaceAlt,
+              border: `1px solid ${JNJ.red}`,
+              borderRadius: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontWeight: 600, color: JNJ.red, fontSize: 13 }}>
+                发现新版本 v{updateInfo.latestVersion}
+              </span>
+              <Space size={6}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ExternalLink size={12} />}
+                  onClick={openReleaseInBrowser}
+                  style={{ fontSize: 12 }}
+                >
+                  Release 页面
+                </Button>
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<Download size={13} />}
+                  loading={updating}
+                  disabled={!updateInfo.assetUrl}
+                  onClick={() => void handleApplyUpdate()}
+                  style={{ background: JNJ.red, borderColor: JNJ.red, fontSize: 12 }}
+                >
+                  {updating ? '正在更新…' : '立即更新并重启'}
+                </Button>
+              </Space>
+            </div>
+            {updateInfo.notes && (
+              <div
+                style={{
+                  marginTop: 8,
+                  maxHeight: 120,
+                  overflowY: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  fontSize: 12,
+                  color: JNJ.text,
+                  background: JNJ.surface,
+                  padding: '6px 8px',
+                  borderRadius: 4,
+                  border: `1px solid ${JNJ.border}`,
+                }}
+              >
+                {updateInfo.notes}
+              </div>
+            )}
+            {updating && updateProgress && (
+              <div style={{ marginTop: 8 }}>
+                <div style={{ fontSize: 11, color: JNJ.textMuted, marginBottom: 2 }}>
+                  {updateProgress.stage}
+                </div>
+                <Progress percent={updateProgress.percent} size="small" status="active" strokeColor={JNJ.red} />
+              </div>
+            )}
+            <div style={{ marginTop: 6, fontSize: 11, color: JNJ.textMuted }}>
+              更新过程仅替换程序本体，本地参数设定（config）与历史数据库（data）将 100% 完整保留。
+            </div>
+          </div>
+        )}
 
         <Descriptions
           column={1}

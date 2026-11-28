@@ -178,6 +178,21 @@ type ConfigView struct {
 	Path   string        `json:"path"`
 }
 
+// UpdateInfo describes the result of checking GitHub Releases for a newer
+// application version.
+type UpdateInfo struct {
+	CurrentVersion string `json:"currentVersion"`
+	LatestVersion  string `json:"latestVersion"`
+	HasUpdate      bool   `json:"hasUpdate"`
+	ReleaseURL     string `json:"releaseUrl"`
+	AssetName      string `json:"assetName"`
+	AssetURL       string `json:"assetUrl"`
+	AssetSize      int64  `json:"assetSize"`
+	AssetSHA256    string `json:"assetSha256"`
+	Notes          string `json:"notes"`
+	PublishedAt    string `json:"publishedAt"`
+}
+
 // NewGridHeader returns a header with its list fields initialised.
 func NewGridHeader() *GridHeader {
 	return &GridHeader{IndexNames: []string{}, Weeks: []mps.Week{}}

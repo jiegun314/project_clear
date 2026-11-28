@@ -117,6 +117,9 @@ func TestBoundPayloadFieldNamesArePinned(t *testing.T) {
 			"datasetId", "expired", "indexNames", "kind", "total", "version", "weekCode",
 			"weekStart", "weeks"}},
 		{"ConfigView", view.ConfigView{}, []string{"config", "path"}},
+		{"UpdateInfo", view.UpdateInfo{}, []string{
+			"assetName", "assetSha256", "assetSize", "assetUrl", "currentVersion",
+			"hasUpdate", "latestVersion", "notes", "publishedAt", "releaseUrl"}},
 	}
 
 	for _, c := range cases {
