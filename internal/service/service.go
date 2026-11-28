@@ -1254,13 +1254,24 @@ func (s *Service) ExportBundle(opt BundleExportOptions, progress Progress) (*mps
 			Category: l.Category, StandardCost: l.StandardCost,
 		}
 	}
+	sapLookup, err := s.db.SapLookup()
+	if err != nil {
+		return nil, err
+	}
+	pricesBySap := make(map[string]mps.MonthEndPrice, len(sapLookup))
+	for sap, l := range sapLookup {
+		pricesBySap[sap] = mps.MonthEndPrice{
+			SapCode: l.SapCode, Category: l.Category, StandardCost: l.StandardCost,
+		}
+	}
 	monthEnd, err := mps.BuildMonthEnd(mps.MonthEndInput{
-		Weeks: targetWeeks, Rows: mergedRows, PriceByItem: prices,
+		Weeks: targetWeeks, Rows: mergedRows, PriceByItem: prices, PriceBySap: pricesBySap,
 		ExchangeRate: cfg.ExchangeRate,
 	})
 	if err != nil {
 		return nil, err
 	}
+	monthEnd.StyleByID = styles
 	if progress != nil {
 		progress("写入文件", 1, 2)
 	}
@@ -1285,6 +1296,9 @@ func (s *Service) ExportBundle(opt BundleExportOptions, progress Progress) (*mps
 		week, opt.DestPath, len(monthEnd.Rows), len(sheets[0].Rows), len(sheets[1].Rows), len(sheets[2].Rows))
 	if monthEnd.SkippedGroups > 0 {
 		s.log.Warn("导出", "Month End 有 %d 个不完整数据组未写入", monthEnd.SkippedGroups)
+	}
+	if monthEnd.ZeroGroups > 0 {
+		s.log.Warn("导出", "Month End 有 %d 个 AdjDmd 全为 0 的数据组已剔除", monthEnd.ZeroGroups)
 	}
 	if monthEnd.MissingPrices > 0 {
 		s.log.Warn("导出", "Month End 有 %d 个 ITEM + 仓库没有标准成本，Month End Value 记为 0", monthEnd.MissingPrices)

@@ -204,8 +204,43 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 	resolver := newStyleResolver(f)
 	styleCache := map[bundleStyleKey]int{}
 	cfCache := map[string]int{}
+	enforceMPSFormat := sheet.Name == "MPS"
+	intDataStyle := dataStyle
+	wosDataStyle := dataStyle
+	if enforceMPSFormat {
+		var err error
+		intDataStyle, err = f.NewStyle(&excelize.Style{
+			Font:         &excelize.Font{Size: 8},
+			CustomNumFmt: strPtr("#,##0"),
+		})
+		if err != nil {
+			return err
+		}
+		wosDataStyle, err = f.NewStyle(&excelize.Style{
+			Font:         &excelize.Font{Size: 8},
+			CustomNumFmt: strPtr("#,##0.0"),
+		})
+		if err != nil {
+			return err
+		}
+	}
 	for r, row := range sheet.Rows {
 		excelRow := FirstDataRowOfBundle + r
+		field := ""
+		if len(row.Index) >= IndexCols {
+			field = strings.TrimSpace(row.Index[IndexCols-1])
+		}
+		weekNumFmt := ""
+		defaultWeekStyle := dataStyle
+		if enforceMPSFormat {
+			if strings.EqualFold(field, "WOS") {
+				weekNumFmt = "#,##0.0"
+				defaultWeekStyle = wosDataStyle
+			} else {
+				weekNumFmt = "#,##0"
+				defaultWeekStyle = intDataStyle
+			}
+		}
 		for c := 0; c < IndexCols; c++ {
 			v := row.Index[c]
 			if v == "" {
@@ -224,8 +259,13 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 				return err
 			}
 		}
-		if err := f.SetCellStyle(sheet.Name, CellRef(1, excelRow), CellRef(totalCols, excelRow), dataStyle); err != nil {
+		if err := f.SetCellStyle(sheet.Name, CellRef(1, excelRow), CellRef(IndexCols, excelRow), dataStyle); err != nil {
 			return err
+		}
+		if len(sheet.Weeks) > 0 {
+			if err := f.SetCellStyle(sheet.Name, CellRef(FirstWeekCol, excelRow), CellRef(totalCols, excelRow), defaultWeekStyle); err != nil {
+				return err
+			}
 		}
 
 		// Restore the source cell styles (fills, fonts, borders, number formats)
@@ -234,7 +274,12 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 			keepTimeFill := bundleRowKeepsWeekFill(row)
 			ids := make([]int, totalCols)
 			for c := 0; c < totalCols; c++ {
-				ids[c] = dataStyle
+				isWeek := c+1 >= FirstWeekCol
+				if isWeek {
+					ids[c] = defaultWeekStyle
+				} else {
+					ids[c] = dataStyle
+				}
 				if c >= len(row.StyleIDs) {
 					continue
 				}
@@ -244,8 +289,12 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 				}
 				// Only the week cells of a CalcOH/CalcOH2 row keep their source
 				// fill; every other data cell falls back to no fill.
-				allowFill := keepTimeFill && c+1 >= FirstWeekCol
-				key := bundleStyleKey{id: dbID, fill: allowFill}
+				allowFill := keepTimeFill && isWeek
+				numFmt := ""
+				if isWeek {
+					numFmt = weekNumFmt
+				}
+				key := bundleStyleKey{id: dbID, fill: allowFill, numFmt: numFmt}
 				if sid, ok := styleCache[key]; ok {
 					ids[c] = sid
 					continue
@@ -254,9 +303,7 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 				if !ok {
 					continue
 				}
-				if !allowFill {
-					sig = bundleWithoutFill(sig)
-				}
+				sig = bundleWithOverrides(sig, allowFill, numFmt, false)
 				sid, _ := resolver.resolve(sig)
 				styleCache[key] = sid
 				ids[c] = sid
@@ -272,7 +319,7 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 		// would paint, on top of the static style, so the week cells keep the
 		// signal colours of the original pages.
 		if !bundleRowKeepsWeekFill(row) {
-			continue
+			goto writeComments
 		}
 		for i, color := range row.CFColors {
 			if i >= len(sheet.Weeks) {
@@ -294,6 +341,10 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 				st.Font = &excelize.Font{Size: 8}
 			}
 			st.Fill = excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{fill}}
+			if weekNumFmt != "" {
+				st.NumFmt = 0
+				st.CustomNumFmt = strPtr(weekNumFmt)
+			}
 			payload, err := json.Marshal(st)
 			if err != nil {
 				continue
@@ -310,6 +361,7 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 			}
 		}
 
+	writeComments:
 		// Notes travel with the row exactly as they did in the source.
 		for col, c := range row.Comments {
 			text := strings.TrimSpace(c.Text)
@@ -354,8 +406,10 @@ func writeBundleSheet(f *excelize.File, sheet BundleSheet, headerStyle, dateStyl
 }
 
 type bundleStyleKey struct {
-	id   int
-	fill bool
+	id           int
+	fill         bool
+	numFmt       string
+	bottomBorder bool
 }
 
 // bundleRowKeepsWeekFill is the business rule for the three-table file: only the
@@ -370,11 +424,37 @@ func bundleRowKeepsWeekFill(row ExportRow) bool {
 
 // bundleWithoutFill keeps fonts, borders and number formats but drops the fill.
 func bundleWithoutFill(sig json.RawMessage) json.RawMessage {
+	return bundleWithOverrides(sig, false, "", false)
+}
+
+// bundleWithOverrides adjusts a persisted style signature: dropping fill when
+// allowFill is false, overriding the number format when numFmt is non-empty,
+// and optionally adding a bottom border.
+func bundleWithOverrides(sig json.RawMessage, allowFill bool, numFmt string, bottomBorder bool) json.RawMessage {
 	var st excelize.Style
 	if err := json.Unmarshal(sig, &st); err != nil {
 		return sig
 	}
-	st.Fill = excelize.Fill{}
+	if !allowFill {
+		st.Fill = excelize.Fill{}
+	}
+	if numFmt != "" {
+		st.NumFmt = 0
+		st.CustomNumFmt = strPtr(numFmt)
+	}
+	if bottomBorder {
+		hasBottom := false
+		for i := range st.Border {
+			if strings.EqualFold(st.Border[i].Type, "bottom") {
+				st.Border[i].Color = "000000"
+				st.Border[i].Style = 1
+				hasBottom = true
+			}
+		}
+		if !hasBottom {
+			st.Border = append(st.Border, excelize.Border{Type: "bottom", Color: "000000", Style: 1})
+		}
+	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		return sig

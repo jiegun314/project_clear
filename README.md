@@ -177,13 +177,15 @@ MPS / Local / Global 三张表使用同一套表头和周列，行数与各自�
 
 ### 6.2 Month End
 
-Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名和计算口径：
+Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名、计算口径与版式：
 
+- **零需求过滤**：整合按周数截断（如前 26 周 AO）以及生成 Month End 时，只要某个 ITEM + 仓库在当前可见周列内 `AdjDmd` 全为 0，自动剔除该 code 的整套 14 行；
 - `AdjInbound` 改名为 `Month End INV`：当周 CalOH + 未来三周 SchedRcpts + 未来三周 DeployIn；
 - `AdjOutbound` 改名为 `Month End Value`：Month End INV × 标准成本 ÷ 汇率；
-- 标准成本按 ITEM → Base Code → SAP Code → 产品价格 的顺序查找；缺价格时 Value 记 0，并在导出日志中提示；
-- 只在 4-4-5 月末周（如 2026-11-16、2026-12-28）写入 INV / Value，其他周列留空；第 1、2 行分别为 Month End INV / Value 合计；
-- 行 3 表头、行 4 日期、行 5 空白、行 6 起为数据；右侧人工价格 mapping 不写入。
+- **SAP Code 兜底与价格查找**：优先按 ITEM → Base Code → SAP Code → 分类 / 产品价格 查找；若 SAP Code 未匹配上为空，则自动取该行的 `US CATALOG`（如有 `-` 则去掉 `-` 及其后缀数字）填入 SAP Code 列，并用该兜底 SAP Code 继续查找分类与标准成本；缺价格时 Value 记 0，并在导出日志中提示；
+- **汇总与标红格式**：只在 4-4-5 月末周（如 2026-11-16、2026-12-28）写入 INV / Value，其他周列留空；第 1、2 行分别为 `Total Month End INV` / `Total Month End Value` 合计，汇总标题（R1/R2）、汇总数字及数据区 `Month End INV` / `Month End Value` 的文字和数字全部为**白底红字**，且 `Month End Value`（含顶部合计）统一带美金符号并取整显示（`$#,##0`）；
+- **数字显示格式**：Month End 与 MPS 页的周数据单元格显示统一取整（`#,##0`，底层仍保留精确数值参与求和），仅 `WOS` 行保留一位小数（`#,##0.0`）；
+- **颜色、批注与边框**：行 3 表头、行 4 日期（全行红底标题带）、行 5 灰色筛选行（筛选按钮置于第 5 行）、行 6 起为数据；保留 `CalcOH` 与 `CalcOH2` 两行的单元格底色和批注；每一列均带竖向边框，横向边框仅在每组（14 行）组间出现（第一条横向边框位于第 5 行与第 6 行之间，此后在每组末尾的 `BackOrder $` 行底部出现）。
 
 汇率在**参数设定 → Month End 汇率**中修改，默认 7.1788。
 
@@ -204,11 +206,11 @@ Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名和计算口�
 ```bash
 # macOS（Apple Silicon）
 ./scripts/build-darwin.sh
-# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.0-darwin-arm64.zip
+# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.5-darwin-arm64.zip
 
 # Windows（在 Windows 上）
 ./scripts/build-windows.sh
-# 产物：dist/CLEAR-2.6.0-windows-amd64.zip
+# 产物：dist/CLEAR-2.6.5-windows-amd64.zip
 ```
 
 构建脚本会在 `wails build -clean` 前把 `build/bin/data` 与 `build/bin/config` 暂存到 `build/.clear-build-stash`，
@@ -286,7 +288,7 @@ Global 还在草稿（先点「完成 Global 导入」），或 Local 还没导�
 
 ## 10. 版本
 
-当前版本 **2.6.0**。2.1.0 把「导入 / 整合」重做为三个独立数据集步骤，数据库升级到 v5；
+当前版本 **2.6.5**。2.1.0 把「导入 / 整合」重做为三个独立数据集步骤，数据库升级到 v5；
 2.1.1 修复「导入本地 MPS 文件」误打开文件夹选择器的问题；
 2.1.2 修复完成 Global 导入或 Local 导入后、未整合时不出现在历史数据里的问题；
 2.1.3 把主数据清单更名为「数据工作台」；
@@ -326,3 +328,9 @@ Global 还在草稿（先点「完成 Global 导入」），或 Local 还没导�
 2.6.0 新增 Month End 整合页：按 ITEM + 仓库的 14 行组计算 Month End INV / Value，
        标准成本走 Item → Base → SAP → 价格主数据；导出工作簿变为 Month End / MPS / Local / Global 四表；
        参数设定新增 Month End 汇率，默认 7.1788。
+2.6.5 完善 Month End 与 MPS 导出规则及版式：整合截断周数后及生成 Month End 时自动剔除当前可见周内
+       AdjDmd 全为 0 的 14 行数据组；SAP Code 未匹配为空时用 US CATALOG（去掉 `-` 及后缀数字）兜底，
+       并联动查找分类与标准成本；Month End 与 MPS 周数据统一按整数显示（`#,##0`），WOS 保留一位小数（`#,##0.0`）；
+       Month End INV / Value 的标题、行标签与数字（含顶部第 1、2 行合计）全部白底标红，Month End Value
+       带美金符号取整（`$#,##0`）；Month End 页保留 CalcOH / CalcOH2 行的单元格底色与批注，所有列带竖向边框、
+       横向边框仅在 14 行组间出现（第 5/6 行之间与每组末尾 BackOrder $ 行底部），筛选按钮置于第 5 行灰色行。

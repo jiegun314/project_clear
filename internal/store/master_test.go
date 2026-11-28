@@ -114,6 +114,14 @@ func TestMasterLookupResolvesItemToPrice(t *testing.T) {
 	if got, ok := lookup["I3"]; !ok || got.BaseCode != "MISSING" || got.SapCode != "" || got.Category != "" {
 		t.Fatalf("orphan lookup = %+v, ok=%v", got, ok)
 	}
+
+	sapLookup, err := st.SapLookup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s1, ok := sapLookup["S1"]; !ok || s1.Category != "Cat A" || s1.StandardCost == nil || *s1.StandardCost != cost {
+		t.Fatalf("sapLookup[S1] = %+v, ok=%v", s1, ok)
+	}
 }
 
 func TestSaveAndDeleteMasterRows(t *testing.T) {

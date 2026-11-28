@@ -93,7 +93,18 @@ cp "$EXE" "$PKG/"
   Windows 10 / 11，需要 Microsoft Edge WebView2 运行时（系统一般已预装；
   如提示缺少，请安装 Microsoft Edge WebView2 Runtime Evergreen 版）。
 
-本版更新（v2.6.0）
+本版更新（v2.6.5）
+  1. 整合截断周数后及生成 Month End 时，自动剔除当前可见周列内 AdjDmd 全为 0 的 14 行数据组。
+  2. SAP Code 未匹配为空时，自动取 US CATALOG（如有“-”则去掉杠及杠后数字）填入 SAP Code 列，
+     并用该兜底 SAP Code 继续查找分类与标准成本。
+  3. Month End 与 MPS 页周数据单元格显示统一取整（#,##0，底层保留精确数值求和），WOS 保留一位小数（#,##0.0）。
+  4. Month End INV 与 Month End Value 的文字和数字（含顶部第 1、2 行合计标题 R1/R2 及数字）全部设为白底红字；
+     Month End Value（含顶部合计）统一带美金符号并取整显示（$#,##0）。
+  5. Month End 页保留 CalcOH 与 CalcOH2 两行的单元格底色和批注。
+  6. Month End 页参照 Global 页设置边框：每列均有竖向边框，横向边框仅在每组（14 行）组间出现
+     （第一条位于第 5 行与第 6 行之间，此后在每组末尾 BackOrder $ 行底部）；筛选按钮置于第 5 行灰色行。
+
+包含 v2.6.0 的改动
   1. 导出工作簿新增 Month End 页：Month End / MPS / Local / Global 四张表。
   2. Month End 按 ITEM + 仓库的 14 行数据组计算 Month End INV 与 Month End Value。
   3. Month End INV = 当周 CalOH + 未来三周 SchedRcpts + 未来三周 DeployIn。

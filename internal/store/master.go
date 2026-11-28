@@ -605,3 +605,59 @@ func (s *Store) MasterLookup() (map[string]master.Lookup, error) {
 	}
 	return out, rows.Err()
 }
+
+// SapLookup returns the SAP/Material → Category and Standard Cost map. It is
+// used as a fallback when an Item has no SAP Code in the Item → Base → SAP
+// chain and falls back to its US CATALOG code.
+func (s *Store) SapLookup() (map[string]master.Lookup, error) {
+	out := map[string]master.Lookup{}
+	catRows, err := s.db.Query(`SELECT sap_code, category FROM master_sap_category`)
+	if err != nil {
+		return nil, err
+	}
+	for catRows.Next() {
+		var sap, cat string
+		if err := catRows.Scan(&sap, &cat); err != nil {
+			catRows.Close()
+			return nil, err
+		}
+		sap = strings.TrimSpace(sap)
+		if sap == "" {
+			continue
+		}
+		l := out[sap]
+		l.SapCode = sap
+		l.Category = strings.TrimSpace(cat)
+		out[sap] = l
+	}
+	if err := catRows.Err(); err != nil {
+		catRows.Close()
+		return nil, err
+	}
+	catRows.Close()
+
+	priceRows, err := s.db.Query(`SELECT material, standard_cost FROM master_price`)
+	if err != nil {
+		return nil, err
+	}
+	defer priceRows.Close()
+	for priceRows.Next() {
+		var mat string
+		var cost sql.NullFloat64
+		if err := priceRows.Scan(&mat, &cost); err != nil {
+			return nil, err
+		}
+		mat = strings.TrimSpace(mat)
+		if mat == "" {
+			continue
+		}
+		l := out[mat]
+		l.SapCode = mat
+		if cost.Valid {
+			v := cost.Float64
+			l.StandardCost = &v
+		}
+		out[mat] = l
+	}
+	return out, priceRows.Err()
+}

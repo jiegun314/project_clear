@@ -386,11 +386,31 @@ func exportClean(in ExportInput, totalCols int, stats *ExportStats) error {
 // which the caller needs to re-anchor conditional formats.
 func writeRows(f *excelize.File, in ExportInput, res *styleResolver, totalCols int) int {
 	// styleCache avoids re-resolving the same interned id row after row.
-	styleCache := map[int]int{}
+	type exportStyleKey struct {
+		id     int
+		numFmt string
+	}
+	styleCache := map[exportStyleKey]int{}
 	var problems int
+
+	intDefaultStyle, _ := f.NewStyle(&excelize.Style{
+		Font:         &excelize.Font{Size: 8},
+		CustomNumFmt: strPtr("#,##0"),
+	})
+	wosDefaultStyle, _ := f.NewStyle(&excelize.Style{
+		Font:         &excelize.Font{Size: 8},
+		CustomNumFmt: strPtr("#,##0.0"),
+	})
 
 	for i, row := range in.Rows {
 		newRow := ExportFirstDataRow + i
+		field := strings.TrimSpace(row.Index[IndexCols-1])
+		weekNumFmt := "#,##0"
+		defaultWeekSid := intDefaultStyle
+		if strings.EqualFold(field, "WOS") {
+			weekNumFmt = "#,##0.0"
+			defaultWeekSid = wosDefaultStyle
+		}
 
 		for c := 1; c <= IndexCols; c++ {
 			if v := row.Index[c-1]; v != "" {
@@ -424,18 +444,32 @@ func writeRows(f *excelize.File, in ExportInput, res *styleResolver, totalCols i
 		// Styles: coalesce equal neighbouring ids so a uniform row costs one
 		// call per run instead of one per cell.
 		ids := make([]int, totalCols)
+		for c := FirstWeekCol - 1; c < totalCols; c++ {
+			ids[c] = defaultWeekSid
+		}
 		resolved := true
 		for c := 0; c < totalCols && c < len(row.StyleIDs); c++ {
 			dbID := row.StyleIDs[c]
-			sid, ok := styleCache[dbID]
+			if dbID == 0 {
+				continue
+			}
+			numFmt := ""
+			if c+1 >= FirstWeekCol {
+				numFmt = weekNumFmt
+			}
+			key := exportStyleKey{id: dbID, numFmt: numFmt}
+			sid, ok := styleCache[key]
 			if !ok {
 				sig, found := in.StyleByID(dbID)
 				if !found {
 					resolved = false
 					break
 				}
+				if numFmt != "" {
+					sig = bundleWithOverrides(sig, true, numFmt, false)
+				}
 				sid, _ = res.resolve(sig)
-				styleCache[dbID] = sid
+				styleCache[key] = sid
 			}
 			ids[c] = sid
 		}
@@ -446,6 +480,9 @@ func writeRows(f *excelize.File, in ExportInput, res *styleResolver, totalCols i
 			continue
 		}
 		for _, run := range coalesceRuns(ids) {
+			if run.styleID == 0 {
+				continue
+			}
 			h := CellRef(run.from, newRow)
 			v := CellRef(run.to, newRow)
 			if err := f.SetCellStyle(SheetName, h, v, run.styleID); err != nil {

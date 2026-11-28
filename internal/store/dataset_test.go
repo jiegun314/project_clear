@@ -336,3 +336,52 @@ func TestDeleteDatasetRefusesOneAnIntegrationUses(t *testing.T) {
 		t.Fatalf("delete missing: %v", err)
 	}
 }
+
+func TestIntegrateDropsZeroAdjDmdGroupsAfterWeekCutoff(t *testing.T) {
+	st := openTestStore(t)
+	buildGroup := func(item string, adjDmdWeeks []string) []StagedRow {
+		rows := make([]StagedRow, 0, len(mps.MonthEndFields))
+		for _, field := range mps.MonthEndFields {
+			var idx [mps.IndexCols]string
+			copy(idx[:], testIndexNames)
+			idx[8] = item
+			idx[11] = "WH_CNB"
+			idx[14] = field
+			weeks := []string{"10", "20"}
+			if field == "AdjDmd" {
+				weeks = adjDmdWeeks
+			}
+			rows = append(rows, StagedRow{
+				FileName: "a.xlsm", FilePath: "/in/a.xlsm", SourceRow: 4,
+				Index: idx, Weeks: weeks,
+			})
+		}
+		return rows
+	}
+	// ITEM_KEEP has demand in week 1; ITEM_DROP_AT_1 only has demand in week 2
+	// (so when cut off to 1 week, its AdjDmd becomes all zero and must be dropped).
+	globalRows := append(buildGroup("ITEM_KEEP", []string{"5", "10"}), buildGroup("ITEM_DROP_AT_1", []string{"0", "15"})...)
+	g, err := st.BeginGlobalImport("2639", "2026-09-21", []string{"2639", "2640"}, testIndexNames, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddDraftData(g.ID, []StagedFile{testFile("a.xlsm")}, globalRows, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.FinishDraft(g.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	localRows := buildGroup("ITEM_KEEP", []string{"5", "10"})
+	if _, err := st.CreateLocalDataset("2639", "2026-09-21", []string{"2639", "2640"}, testIndexNames, "",
+		[]StagedFile{testFile("local.xlsx")}, localRows, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := st.Integrate("2639", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Merged.RowCount != 14 {
+		t.Fatalf("merged rows after 1-week cutoff = %d, want 14 (1 group dropped)", res.Merged.RowCount)
+	}
+}

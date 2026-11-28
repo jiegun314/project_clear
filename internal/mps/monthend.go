@@ -1,6 +1,7 @@
 package mps
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -58,6 +59,10 @@ type MonthEndInput struct {
 	Weeks        []Week
 	Rows         []ExportRow
 	PriceByItem  map[string]MonthEndPrice
+	// PriceBySap resolves a SAP Code directly to its Category and StandardCost.
+	// When an Item has no SAP Code in PriceByItem, BuildMonthEnd falls back to
+	// the stripped US CATALOG code and looks up Category and StandardCost here.
+	PriceBySap   map[string]MonthEndPrice
 	ExchangeRate float64
 	// Columns optionally overrides the automatically detected month-end
 	// columns. Indices are zero-based into Weeks. It exists for tests and for a
@@ -67,8 +72,11 @@ type MonthEndInput struct {
 
 // MonthEndRow is one output row: A..R followed by the week values.
 type MonthEndRow struct {
-	Index [MonthEndIndexCols]string
-	Weeks []any
+	Index    [MonthEndIndexCols]string
+	Weeks    []any
+	StyleIDs []int
+	CFColors []string
+	Comments CommentMap
 }
 
 // MonthEndSheet is the calculated Month End page.
@@ -78,6 +86,7 @@ type MonthEndSheet struct {
 	TotalINV     []float64
 	TotalValue   []float64
 	MonthEndCols []int
+	StyleByID    func(id int) (json.RawMessage, bool)
 
 	// Groups is the number of complete 14-row groups written.
 	Groups int
@@ -87,6 +96,9 @@ type MonthEndSheet struct {
 	// SkippedGroups counts groups that were not exactly one complete 14-field
 	// set and were therefore not written.
 	SkippedGroups int
+	// ZeroGroups counts complete 14-row groups dropped because their AdjDmd row
+	// was zero across all visible weeks.
+	ZeroGroups int
 }
 
 // LastMondayColumns returns the zero-based week columns whose start date is the
@@ -225,10 +237,14 @@ func BuildMonthEnd(in MonthEndInput) (*MonthEndSheet, error) {
 			out.SkippedGroups++
 			continue
 		}
+		if weeksAllZeroAny(byField["AdjDmd"].Weeks, len(in.Weeks)) {
+			out.ZeroGroups++
+			continue
+		}
 
-		price, hasPrice := in.PriceByItem[g.item]
+		price := resolveMonthEndPrice(g.item, byField, in.PriceByItem, in.PriceBySap)
 		cost := 0.0
-		if hasPrice && price.StandardCost != nil {
+		if price.StandardCost != nil {
 			cost = *price.StandardCost
 		} else {
 			out.MissingPrices++
@@ -272,6 +288,12 @@ func BuildMonthEnd(in MonthEndInput) (*MonthEndSheet, error) {
 				r.Index[17] = outField
 			}
 			r.Weeks = cloneWeeks(src.Weeks, len(in.Weeks))
+			r.StyleIDs = shiftMonthEndStyleIDs(src.StyleIDs, len(in.Weeks))
+			if len(src.CFColors) > 0 {
+				r.CFColors = make([]string, len(in.Weeks))
+				copy(r.CFColors, src.CFColors)
+			}
+			r.Comments = shiftMonthEndComments(src.Comments)
 			switch field {
 			case "AdjInbound":
 				for j := range r.Weeks {
@@ -293,6 +315,126 @@ func BuildMonthEnd(in MonthEndInput) (*MonthEndSheet, error) {
 		out.Groups++
 	}
 	return out, nil
+}
+
+// resolveMonthEndPrice resolves BaseCode, SapCode, Category and StandardCost for
+// an Item. If the Item's SAP Code is empty, it falls back to the US CATALOG code
+// (stripping any '-' and everything after it) and looks up Category and
+// StandardCost in bySap.
+func resolveMonthEndPrice(item string, byField map[string]ExportRow, byItem, bySap map[string]MonthEndPrice) MonthEndPrice {
+	var price MonthEndPrice
+	if byItem != nil {
+		price = byItem[item]
+	}
+	if strings.TrimSpace(price.SapCode) == "" {
+		usCat := ""
+		for _, field := range MonthEndFields {
+			if row, ok := byField[field]; ok {
+				if v := strings.TrimSpace(row.Index[9]); v != "" {
+					usCat = v
+					break
+				}
+			}
+		}
+		fallback := StripUSCatalogCode(usCat)
+		if fallback != "" {
+			price.SapCode = fallback
+		}
+	}
+	if price.SapCode != "" && bySap != nil {
+		if sapInfo, ok := bySap[price.SapCode]; ok {
+			if strings.TrimSpace(price.Category) == "" {
+				price.Category = sapInfo.Category
+			}
+			if price.StandardCost == nil {
+				price.StandardCost = sapInfo.StandardCost
+			}
+		}
+	}
+	return price
+}
+
+// StripUSCatalogCode strips '-' and any trailing characters from a US CATALOG
+// code so it can serve as a fallback SAP Code.
+func StripUSCatalogCode(code string) string {
+	code = strings.TrimSpace(code)
+	if idx := strings.IndexByte(code, '-'); idx >= 0 {
+		code = strings.TrimSpace(code[:idx])
+	}
+	return code
+}
+
+func weeksAllZeroAny(values []any, width int) bool {
+	if width <= 0 {
+		return false
+	}
+	for i := 0; i < width; i++ {
+		if i >= len(values) || values[i] == nil {
+			continue
+		}
+		switch v := values[i].(type) {
+		case float64:
+			if v != 0 {
+				return false
+			}
+		case float32:
+			if v != 0 {
+				return false
+			}
+		case int:
+			if v != 0 {
+				return false
+			}
+		case int64:
+			if v != 0 {
+				return false
+			}
+		case string:
+			s := strings.TrimSpace(strings.ReplaceAll(v, ",", ""))
+			if s == "" {
+				continue
+			}
+			n, err := strconv.ParseFloat(s, 64)
+			if err != nil || n != 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func shiftMonthEndStyleIDs(ids []int, weeks int) []int {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]int, MonthEndIndexCols+weeks)
+	for i := 0; i < 9 && i < len(ids); i++ {
+		out[i] = ids[i]
+	}
+	for i := 9; i < IndexCols && i < len(ids); i++ {
+		out[i+3] = ids[i]
+	}
+	for i := 0; i < weeks && IndexCols+i < len(ids); i++ {
+		out[MonthEndIndexCols+i] = ids[IndexCols+i]
+	}
+	return out
+}
+
+func shiftMonthEndComments(comments CommentMap) CommentMap {
+	if len(comments) == 0 {
+		return nil
+	}
+	out := make(CommentMap, len(comments))
+	for col, c := range comments {
+		if col <= 9 {
+			out[col] = c
+		} else {
+			out[col+3] = c
+		}
+	}
+	return out
 }
 
 // monthEndCanonicalField normalizes source labels. Older Local/Month End

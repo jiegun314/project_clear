@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"project_clear/internal/mps"
@@ -889,6 +890,11 @@ func (s *Store) Integrate(week string, weekLimit int) (*IntegrationResult, error
 		return nil, err
 	}
 	mergedRows := stagedRowsFromMerge(merged.Rows, merged.Sources, globalRows, localName)
+	var zeroGroups int
+	mergedRows, zeroGroups = dropZeroDemandGroups(mergedRows)
+	if zeroGroups > 0 {
+		warnings = append(warnings, fmt.Sprintf("整合清理：已剔除 %d 个在当前 %d 周内 AdjDmd 全为 0 的 14 行数据组。", zeroGroups, len(merged.Header.Weeks)))
+	}
 	version, err := nextVersionTx(tx, week, DatasetMerged)
 	if err != nil {
 		return nil, err
@@ -1110,6 +1116,81 @@ func stagedRowsFromMerge(rows []*mps.DataRow, sources []mps.RowSource, global []
 		out = append(out, row)
 	}
 	return out
+}
+
+// dropZeroDemandGroups removes any complete 14-row (ITEM, warehouse) group
+// whose AdjDmd row is zero across all visible weeks after integration cutoff.
+func dropZeroDemandGroups(rows []StagedRow) ([]StagedRow, int) {
+	type keyGroup struct {
+		indices []int
+	}
+	groups := map[string]*keyGroup{}
+	order := []string{}
+	for i := range rows {
+		item := strings.TrimSpace(rows[i].Index[8])
+		warehouse := strings.TrimSpace(rows[i].Index[11])
+		if item == "" || warehouse == "" {
+			continue
+		}
+		key := item + "\x00" + warehouse
+		g := groups[key]
+		if g == nil {
+			g = &keyGroup{}
+			groups[key] = g
+			order = append(order, key)
+		}
+		g.indices = append(g.indices, i)
+	}
+	drop := make([]bool, len(rows))
+	droppedGroups := 0
+	for _, key := range order {
+		g := groups[key]
+		if len(g.indices) != len(mps.MonthEndFields) {
+			continue
+		}
+		zero := false
+		for _, idx := range g.indices {
+			if strings.TrimSpace(rows[idx].Index[14]) != "AdjDmd" {
+				continue
+			}
+			zero = allWeeksZero(rows[idx].Weeks)
+			break
+		}
+		if !zero {
+			continue
+		}
+		droppedGroups++
+		for _, idx := range g.indices {
+			drop[idx] = true
+		}
+	}
+	if droppedGroups == 0 {
+		return rows, 0
+	}
+	out := make([]StagedRow, 0, len(rows)-droppedGroups*len(mps.MonthEndFields))
+	for i, row := range rows {
+		if !drop[i] {
+			out = append(out, row)
+		}
+	}
+	return out, droppedGroups
+}
+
+func allWeeksZero(values []string) bool {
+	if len(values) == 0 {
+		return false
+	}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		n, err := strconv.ParseFloat(value, 64)
+		if err != nil || n != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func parseWeeks(codes []string) []mps.Week {
