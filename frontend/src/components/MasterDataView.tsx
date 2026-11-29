@@ -40,6 +40,8 @@ import type {
 } from '../types';
 
 type TabKey = MasterTable;
+type CodeSubTab = 'item' | 'base' | 'category';
+type TopSection = 'code' | 'price';
 
 interface Props {
   onClose: () => void;
@@ -100,7 +102,9 @@ function CostTag({ cost }: { cost?: number | null }) {
  * import picks them up from that point on.
  */
 export function MasterDataView({ onClose }: Props) {
-  const [tab, setTab] = useState<TabKey>('item');
+  const [section, setSection] = useState<TopSection>('code');
+  const [codeTab, setCodeTab] = useState<CodeSubTab>('item');
+  const tab: TabKey = section === 'price' ? 'price' : codeTab;
   const [overview, setOverview] = useState<MasterOverview | null>(null);
   const [rows, setRows] = useState<MasterRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -159,8 +163,18 @@ export function MasterDataView({ onClose }: Props) {
     void loadRows();
   }, [loadRows]);
 
-  const changeTab = (next: TabKey) => {
-    setTab(next);
+  const changeSection = (next: TopSection) => {
+    setSection(next);
+    setPage(1);
+    setSearch('');
+    setFilter('all');
+    setNotice('');
+    setEditor(null);
+  };
+
+  const changeTab = (next: CodeSubTab) => {
+    setSection('code');
+    setCodeTab(next);
     setPage(1);
     setSearch('');
     setFilter('all');
@@ -413,20 +427,55 @@ export function MasterDataView({ onClose }: Props) {
           <Button icon={<RefreshCw size={15} />} onClick={() => void refresh()} loading={loading}>
             刷新
           </Button>
-          <Button
-            type="primary"
-            icon={<Upload size={15} />}
-            loading={importing}
-            onClick={() => setConfirmImport(true)}
-            aria-label={tab === 'price' ? '导入价格工作簿' : '导入匹配工作簿'}
-          >
-            {tab === 'price' ? '导入价格工作簿' : '导入匹配工作簿'}
-          </Button>
         </div>
       </header>
 
       <main style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: '16px 20px 28px' }}>
         <div style={{ maxWidth: 1500, margin: '0 auto' }}>
+          {/* First level: two top-level data domains, each backed by its own
+              source workbook, with the matching import action right beside it. */}
+          <div
+            style={{
+              background: JNJ.surface,
+              border: `1px solid ${JNJ.border}`,
+              borderRadius: 6,
+              padding: '0 14px',
+              marginBottom: 12,
+            }}
+          >
+            <Tabs
+              activeKey={section}
+              onChange={(k) => changeSection(k as TopSection)}
+              tabBarStyle={{ marginBottom: 0 }}
+              items={[
+                { key: 'code', label: '代码映射' },
+                { key: 'price', label: '产品价格' },
+              ]}
+              tabBarExtraContent={
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <span style={{ fontSize: 12, color: JNJ.textMuted }}>
+                    {section === 'price'
+                      ? overview?.lastPriceImportAt
+                        ? `上次导入：${overview.lastPriceImportAt}`
+                        : '尚未导入价格工作簿'
+                      : overview?.lastImportAt
+                        ? `上次导入：${overview.lastImportAt}（一次覆盖下方 3 张表）`
+                        : '尚未导入匹配工作簿（一次覆盖下方 3 张表）'}
+                  </span>
+                  <Button
+                    type="primary"
+                    icon={<Upload size={15} />}
+                    loading={importing}
+                    onClick={() => setConfirmImport(true)}
+                    aria-label={section === 'price' ? '导入价格工作簿' : '导入匹配工作簿'}
+                  >
+                    {section === 'price' ? '导入价格工作簿' : '导入匹配工作簿'}
+                  </Button>
+                </div>
+              }
+            />
+          </div>
+
           <div
             style={{
               display: 'grid',
@@ -455,19 +504,20 @@ export function MasterDataView({ onClose }: Props) {
           </div>
 
           <div style={{ background: JNJ.surface, border: `1px solid ${JNJ.border}`, borderRadius: 6 }}>
-            <Tabs
-              activeKey={tab}
-              onChange={(k) => changeTab(k as TabKey)}
-              style={{ padding: '0 14px' }}
-              items={[
-                { key: 'item', label: 'Item → Base' },
-                { key: 'base', label: 'Base → SAP' },
-                { key: 'category', label: 'SAP → Category' },
-                { key: 'price', label: '产品价格' },
-              ]}
-            />
+            {section === 'code' && (
+              <Tabs
+                activeKey={codeTab}
+                onChange={(k) => changeTab(k as CodeSubTab)}
+                style={{ padding: '0 14px' }}
+                items={[
+                  { key: 'item', label: 'Item → Base' },
+                  { key: 'base', label: 'Base → SAP' },
+                  { key: 'category', label: 'SAP → Category' },
+                ]}
+              />
+            )}
 
-              <div style={{ padding: '0 14px 14px' }}>
+              <div style={{ padding: section === 'code' ? '0 14px 14px' : '12px 14px 14px' }}>
                 {error && (
                   <Alert
                     type="error"
