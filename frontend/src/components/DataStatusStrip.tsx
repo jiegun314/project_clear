@@ -191,15 +191,14 @@ function Strip({
 /** The list's own name, with the selected side as the suffix. */
 export function titleFor(state: DataState): string {
   if (state.kind === 'workspace') {
-    const s = state.status;
     const kind = state.selectedKind;
-    if (kind === 'draft') return '数据工作台 - Global（导入中）';
-    if (kind === 'local') return `数据工作台 - Local v${s.localVersion}`;
-    if (kind === 'global') return `数据工作台 - Global v${s.globalVersion}`;
-    if (kind === 'monthend') return `数据工作台 - Month End（周码 ${s.integrationWeek || s.activeWeek}）`;
-    return `数据工作台 - MPS（周码 ${s.integrationWeek || s.activeWeek}）`;
+    if (kind === 'draft') return 'Global 导入草稿';
+    if (kind === 'local') return 'Local 基础数据';
+    if (kind === 'global') return 'Global 基础数据';
+    if (kind === 'monthend') return 'Month End 测算数据';
+    return 'MPS 整合数据';
   }
-  if (state.kind === 'cleared') return '数据工作台 - 已清空';
+  if (state.kind === 'cleared') return '已清空';
   return '数据工作台';
 }
 

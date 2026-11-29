@@ -179,7 +179,7 @@ describe('App', () => {
     // The grid title is derived from the header query; it can arrive a tick
     // after the status strip, so wait for it rather than assuming both land in
     // the same render (this used to flake on the slower CI runner).
-    expect(await screen.findByText('Local 数据 v1')).toBeTruthy();
+    expect(await screen.findByText('Local 基础数据')).toBeTruthy();
   });
 
 

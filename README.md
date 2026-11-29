@@ -206,11 +206,11 @@ Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名、计算口�
 ```bash
 # macOS（Apple Silicon）
 ./scripts/build-darwin.sh
-# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.6-darwin-arm64.zip
+# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.7-darwin-arm64.zip
 
 # Windows（在 Windows 上）
 ./scripts/build-windows.sh
-# 产物：dist/CLEAR-2.6.6-windows-amd64.zip
+# 产物：dist/CLEAR-2.6.7-windows-amd64.zip
 ```
 
 构建脚本会在 `wails build -clean` 前把 `build/bin/data` 与 `build/bin/config` 暂存到 `build/.clear-build-stash`，
@@ -295,10 +295,13 @@ Global 还在草稿（先点「完成 Global 导入」），或 Local 还没导�
 
 ## 10. 版本历史
 
-当前版本：**v2.6.6**（按时间倒序排列）
+当前版本：**v2.6.7**（按时间倒序排列）
 
 ### v2.6.x — Month End 财务测算与自动更新
 
+- **v2.6.7**
+  - **主数据两级分层与就近导入**：主数据页面第一级拆分为「代码映射」与「产品价格」两个独立 Tab；「代码映射」下保留 `Item → Base` / `Base → SAP` / `SAP → Category` 三个子 Tab。两份工作簿的导入按钮从页面右上角下沉至第一级 Tab 栏右侧，对应显示「导入匹配工作簿」与「导入价格工作簿」及各自的最后导入时间，彻底明确数据归属与导入范围。
+  - **数据表格标题栏重构与去重**：重构红色主数据表格顶栏，清理冗余的「数据工作台 - 」前缀、重复的「MPS 数据」及重复的周码显示；左侧直接呈现纯粹业务名（`MPS 整合数据` / `Month End 测算数据` / `Global 基础数据` / `Local 基础数据`），属性信息合并为单一紧凑的半透明元数据胶囊（如 `[ v2 · 周码 2648 · 2026-11-23 ]`），视觉清爽开阔。
 - **v2.6.6**
   - **数据工作台支持 `Month End` 视图**：整合完成后默认展示 `MPS` 页，点击顶部 `Month End` 卡片即可在工作台直接查看 `Month End` 表数据（展示 18 列索引含 `Base Code / SAP Code / Category`，不展示前两行汇总行，保留 `Month End INV / Value` 红字与 `$` 取整格式、`WOS` 一位小数及 `CalcOH / CalcOH2` 的底色与批注，支持搜索、排序与分页）。
   - **工作区四表标签栏重构**：将顶部数据状态条重构为 `[Global] [Local] | [MPS] [Month End]` 四张数据表切换卡片，与导出工作簿的四个 Sheet 一一对应；移除右侧冗余的操作日志文字，将 Local 文件名收进 `Local` 卡片悬停提示中，界面更紧凑清晰。

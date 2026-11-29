@@ -19,16 +19,6 @@ export interface DataGridProps {
   emptyText?: string;
 }
 
-/** The explicit name of the dataset in the title bar: the table's content
- * changes with the selected side, so this must never be ambiguous. */
-function datasetBadge(kind: string, version: number): string {
-  if (kind === 'monthend') return `Month End 数据 v${version}`;
-  if (kind === 'merged') return `MPS 数据 v${version}`;
-  if (kind === 'local') return `Local 数据 v${version}`;
-  if (version === 0) return 'Global 草稿';
-  return `Global 数据 v${version}`;
-}
-
 export function DataGrid({ datasetID, headerDisplay, pageSize, reloadToken, title, emptyText }: DataGridProps) {
   const q = useTableQuery({
     datasetID: datasetID || null,
@@ -68,6 +58,21 @@ export function DataGrid({ datasetID, headerDisplay, pageSize, reloadToken, titl
     cellTitle: (row) => (row.fileName ? `${row.fileName} · 源第 ${row.srcRow} 行` : undefined),
   });
 
+  const metaParts: string[] = [];
+  if (q.header) {
+    if (q.header.version > 0) {
+      metaParts.push(`v${q.header.version}`);
+    } else if (q.header.kind === 'draft' || q.header.version === 0) {
+      metaParts.push('草稿');
+    }
+    if (q.header.weekCode) {
+      metaParts.push(`周码 ${q.header.weekCode}`);
+    }
+    if (q.header.weekStart) {
+      metaParts.push(q.header.weekStart);
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <div
@@ -84,18 +89,20 @@ export function DataGrid({ datasetID, headerDisplay, pageSize, reloadToken, titl
         }}
       >
         <span>{title}</span>
-        {q.header && (
+        {metaParts.length > 0 && (
           <Tag
             style={{
-              margin: 0,
-              background: '#fff',
-              color: JNJ.red,
+              background: 'rgba(255,255,255,0.22)',
+              color: '#fff',
               border: 'none',
-              fontWeight: 600,
+              margin: 0,
               fontSize: 12,
+              fontWeight: 400,
+              padding: '1px 8px',
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {datasetBadge(q.header.kind, q.header.version)}
+            {metaParts.join(' · ')}
           </Tag>
         )}
         {q.header?.expired && (
@@ -106,22 +113,11 @@ export function DataGrid({ datasetID, headerDisplay, pageSize, reloadToken, titl
               color: JNJ.warning,
               border: '1px solid #F0DCB8',
               fontSize: 12,
+              fontWeight: 600,
+              padding: '1px 8px',
             }}
           >
             整合已过期
-          </Tag>
-        )}
-        {q.header?.weekCode && (
-          <Tag
-            style={{
-              background: 'rgba(255,255,255,0.22)',
-              color: '#fff',
-              border: 'none',
-              margin: 0,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {q.header.weekCode} · {q.header.weekStart}
           </Tag>
         )}
         <span style={{ marginLeft: 'auto', fontWeight: 400, opacity: 0.92, fontSize: 12 }}>

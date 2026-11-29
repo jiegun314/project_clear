@@ -66,7 +66,7 @@ describe('DataGrid', () => {
     expect((await screen.findAllByText('ITEM-0001')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('ITEM-0002').length).toBeGreaterThan(0);
     expect(screen.getByText(/共 2 行/)).toBeTruthy();
-    expect(screen.getByText('Global 数据 v1')).toBeTruthy();
+    expect(screen.getByText(/v1 · 周码 2639/)).toBeTruthy();
     expect(mocked.getGridHeader).toHaveBeenCalledWith(1);
     expect(mocked.queryData).toHaveBeenCalledWith(expect.objectContaining({ datasetId: 1 }));
   });
