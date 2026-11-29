@@ -286,3 +286,95 @@ func TestDownloadAndApplyRejectsCorruptedSHA256(t *testing.T) {
 		t.Fatalf("original executable was modified after failed checksum")
 	}
 }
+
+func TestCheckFallsBackToWebRedirectOnRateLimit(t *testing.T) {
+	withMockHTTP(t, func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Host, "api.github.com") {
+			return &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"message":"API rate limit exceeded"}`)),
+			}, nil
+		}
+		h := make(http.Header)
+		h.Set("Location", "https://github.com/jiegun314/project_clear/releases/tag/v2.7.0")
+		return &http.Response{
+			StatusCode: http.StatusFound,
+			Header:     h,
+			Body:       io.NopCloser(strings.NewReader("")),
+		}, nil
+	})
+
+	info, err := Check(context.Background(), "2.6.5", "windows", "amd64", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.HasUpdate || info.LatestVersion != "2.7.0" {
+		t.Fatalf("fallback info = %+v", info)
+	}
+	wantURL := "https://github.com/jiegun314/project_clear/releases/download/v2.7.0/CLEAR-2.7.0-windows-amd64.zip"
+	if info.AssetURL != wantURL {
+		t.Fatalf("fallback assetUrl = %q, want %q", info.AssetURL, wantURL)
+	}
+}
+
+func TestDownloadAndApplyRealDistPackages(t *testing.T) {
+	// If the real built release packages sit in ../../dist, verify that our
+	// zip extraction, SHA256 verification and in-place replacement work on the
+	// actual 11 MB production archives.
+	winZip := filepath.Join("..", "..", "dist", "CLEAR-2.6.5-windows-amd64.zip")
+	macZip := filepath.Join("..", "..", "dist", "CLEAR-2.6.5-darwin-arm64.zip")
+
+	if raw, err := os.ReadFile(winZip); err == nil {
+		sum := sha256.Sum256(raw)
+		hexSum := hex.EncodeToString(sum[:])
+		installDir := t.TempDir()
+		if resolved, err := filepath.EvalSymlinks(installDir); err == nil {
+			installDir = resolved
+		}
+		exePath := filepath.Join(installDir, "CLEAR.exe")
+		_ = os.WriteFile(exePath, []byte("old"), 0o755)
+
+		withMockHTTP(t, func(r *http.Request) (*http.Response, error) {
+			return bytesResponse(raw), nil
+		})
+		if _, err := DownloadAndApply(context.Background(), Info{
+			AssetURL:    "https://example.com/win.zip",
+			AssetSize:   int64(len(raw)),
+			AssetSHA256: hexSum,
+		}, exePath, nil); err != nil {
+			t.Fatalf("real windows dist apply failed: %v", err)
+		}
+		fi, err := os.Stat(exePath)
+		if err != nil || fi.Size() < 1024*1024 {
+			t.Fatalf("extracted CLEAR.exe stat = %+v, err=%v", fi, err)
+		}
+	}
+
+	if raw, err := os.ReadFile(macZip); err == nil {
+		sum := sha256.Sum256(raw)
+		hexSum := hex.EncodeToString(sum[:])
+		installDir := t.TempDir()
+		if resolved, err := filepath.EvalSymlinks(installDir); err == nil {
+			installDir = resolved
+		}
+		exePath := filepath.Join(installDir, "CLEAR.app", "Contents", "MacOS", "CLEAR")
+		_ = os.MkdirAll(filepath.Dir(exePath), 0o755)
+		_ = os.WriteFile(exePath, []byte("old"), 0o755)
+
+		withMockHTTP(t, func(r *http.Request) (*http.Response, error) {
+			return bytesResponse(raw), nil
+		})
+		if _, err := DownloadAndApply(context.Background(), Info{
+			AssetURL:    "https://example.com/mac.zip",
+			AssetSize:   int64(len(raw)),
+			AssetSHA256: hexSum,
+		}, exePath, nil); err != nil {
+			t.Fatalf("real darwin dist apply failed: %v", err)
+		}
+		fi, err := os.Stat(exePath)
+		if err != nil || fi.Size() < 1024*1024 {
+			t.Fatalf("extracted CLEAR.app binary stat = %+v, err=%v", fi, err)
+		}
+	}
+}

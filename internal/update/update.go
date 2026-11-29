@@ -66,9 +66,12 @@ type githubAsset struct {
 }
 
 // Check queries the GitHub Releases API and reports whether a newer version is
-// available for the given GOOS/GOARCH.
+// available for the given GOOS/GOARCH. If the anonymous REST API is rate-limited
+// (HTTP 403/429 on shared corporate NATs), it automatically falls back to
+// resolving the `releases/latest` redirect on github.com.
 func Check(ctx context.Context, currentVersion, goos, goarch, apiURL string) (*Info, error) {
-	if apiURL == "" {
+	usingDefault := apiURL == ""
+	if usingDefault {
 		apiURL = DefaultAPIURL
 	}
 	client := &http.Client{Timeout: 15 * time.Second, Transport: httpTransport}
@@ -85,6 +88,11 @@ func Check(ctx context.Context, currentVersion, goos, goarch, apiURL string) (*I
 	}
 	defer resp.Body.Close()
 
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && usingDefault {
+		if info, ferr := checkViaWebRedirect(ctx, currentVersion, goos, goarch, DefaultReleasesHTMLURL); ferr == nil {
+			return info, nil
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub 更新接口返回状态码 %d", resp.StatusCode)
 	}
@@ -123,6 +131,61 @@ func Check(ctx context.Context, currentVersion, goos, goarch, apiURL string) (*I
 		}
 	}
 	return out, nil
+}
+
+// checkViaWebRedirect resolves `https://github.com/<owner>/<repo>/releases/latest`
+// without hitting `api.github.com` (which has a 60 req/hr per-IP unauthenticated
+// limit). GitHub redirects `/releases/latest` to `/releases/tag/v<version>`, from
+// which the deterministic asset download URL is constructed.
+func checkViaWebRedirect(ctx context.Context, currentVersion, goos, goarch, latestHTMLURL string) (*Info, error) {
+	client := &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: httpTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, latestHTMLURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "CLEAR-Updater/"+currentVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	const marker = "/releases/tag/"
+	idx := strings.Index(loc, marker)
+	if idx < 0 {
+		return nil, fmt.Errorf("无法从重定向地址解析最新版本号")
+	}
+	tag := strings.TrimSpace(loc[idx+len(marker):])
+	if q := strings.IndexAny(tag, "?#/"); q >= 0 {
+		tag = tag[:q]
+	}
+	latest := NormalizeVersion(tag)
+	if latest == "" {
+		return nil, fmt.Errorf("解析到的版本号为空")
+	}
+	current := NormalizeVersion(currentVersion)
+	suffix := expectedAssetSuffix(goos, goarch)
+	assetName := fmt.Sprintf("CLEAR-%s%s", latest, suffix)
+	baseRepo := strings.TrimSuffix(latestHTMLURL, "/releases/latest")
+	assetURL := fmt.Sprintf("%s/releases/download/%s/%s", baseRepo, tag, assetName)
+	releaseURL := fmt.Sprintf("%s/releases/tag/%s", baseRepo, tag)
+
+	return &Info{
+		CurrentVersion: current,
+		LatestVersion:  latest,
+		HasUpdate:      CompareVersions(latest, current) > 0,
+		ReleaseURL:     releaseURL,
+		AssetName:      assetName,
+		AssetURL:       assetURL,
+	}, nil
 }
 
 func expectedAssetSuffix(goos, goarch string) string {
@@ -332,6 +395,9 @@ func downloadFile(ctx context.Context, url, dest string, expectedSize int64, exp
 		return err
 	}
 
+	if expectedSize > 0 && downloaded != expectedSize {
+		return fmt.Errorf("更新包文件大小不完整（期望 %d 字节，实际下载 %d 字节）", expectedSize, downloaded)
+	}
 	if expectedSHA256 != "" {
 		got := hex.EncodeToString(hasher.Sum(nil))
 		if !strings.EqualFold(got, expectedSHA256) {
@@ -367,8 +433,11 @@ func applyMacAppBundleUpdate(zipPath, extractDir, targetBundle string) error {
 	if err != nil {
 		return err
 	}
-	// Strip quarantine attributes if any were attached.
+	// Strip quarantine attributes if any were attached, and re-sign the bundle
+	// ad-hoc so macOS Gatekeeper / Apple Silicon code-signature verification
+	// never rejects the extracted app.
 	_ = exec.Command("xattr", "-cr", extractedApp).Run()
+	_ = exec.Command("codesign", "--force", "--deep", "-s", "-", extractedApp).Run()
 
 	parentDir := filepath.Dir(targetBundle)
 	stagingBundle := filepath.Join(parentDir, ".CLEAR.app.new")
