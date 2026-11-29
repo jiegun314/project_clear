@@ -61,8 +61,8 @@ Global 与 Local **完全独立、没有先后顺序**；整合必须等两份�
 | 区域 | 内容 |
 | --- | --- |
 | 工具栏 | Global 组：导入文件夹 / 添加源文件 / **完成 Global 导入** / 已导入文件（含清空草稿）；Local 组：导入本地 MPS；整合与产出：整合 / 导出；主数据、参数、关于、退出 |
-| 工作区状态条 | 当前周、Global 草稿或完成版本、Local 版本与文件名、整合状态（含已过期）、丢弃本周导入 |
-| 整合数据（上） | 显示当前选中数据集；标题栏明确标出 `Global 草稿` / `Global 数据 vN` / `Local 数据 vN` / `整合数据 vN`，过期时标「整合已过期」；可搜索、排序、分页；周数据带源文件颜色与备注 |
+| 工作区状态条 | 按「输入源 → 整合产出」分为 `[Global] [Local] | [MPS] [Month End]` 四张数据表切换卡片（含已过期标记与丢弃本周导入），Local 文件名置于 `Local` 卡片悬停提示中 |
+| 数据工作台（上） | 显示当前选中数据集；标题栏明确标出 `Global 草稿` / `Global 数据 vN` / `Local 数据 vN` / `MPS 数据 vN` / `Month End 数据 vN`，过期时标「整合已过期」；可搜索、排序、分页；`Month End` 视图展示完整 18 列索引（含 Base / SAP / Category）与月末周红字/美金数值，并保留 `CalcOH / CalcOH2` 颜色与批注 |
 | 已导入文件 | 位于 Global 组内，只列当前 Global（或草稿）的文件、每个文件的行数、读取失败原因；左侧数据集列固定为 `Global`，右侧状态列为 `导入中`（草稿）/ `已导入`（已完成）/ `读取失败`，不带整合的过期信息；Local 是一次完成的单文件，文件信息显示在状态条 |
 | 历史数据（下左） | 按年份/周查询所有**已完成导入**的周（未整合也显示）：未整合时两行 Global / Local，整合后增加整合行；可分别查看与导出；Global / Local 显示最新版本，过期时只有整合行标「已过期」，周级也提示 |
 | 运行日志（下右） | 导入、完成、整合、导出、丢弃、报错 |
@@ -206,11 +206,11 @@ Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名、计算口�
 ```bash
 # macOS（Apple Silicon）
 ./scripts/build-darwin.sh
-# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.5-darwin-arm64.zip
+# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.6-darwin-arm64.zip
 
 # Windows（在 Windows 上）
 ./scripts/build-windows.sh
-# 产物：dist/CLEAR-2.6.5-windows-amd64.zip
+# 产物：dist/CLEAR-2.6.6-windows-amd64.zip
 ```
 
 构建脚本会在 `wails build -clean` 前把 `build/bin/data` 与 `build/bin/config` 暂存到 `build/.clear-build-stash`，
@@ -295,10 +295,13 @@ Global 还在草稿（先点「完成 Global 导入」），或 Local 还没导�
 
 ## 10. 版本历史
 
-当前版本：**v2.6.5**（按时间倒序排列）
+当前版本：**v2.6.6**（按时间倒序排列）
 
 ### v2.6.x — Month End 财务测算与自动更新
 
+- **v2.6.6**
+  - **数据工作台支持 `Month End` 视图**：整合完成后默认展示 `MPS` 页，点击顶部 `Month End` 卡片即可在工作台直接查看 `Month End` 表数据（展示 18 列索引含 `Base Code / SAP Code / Category`，不展示前两行汇总行，保留 `Month End INV / Value` 红字与 `$` 取整格式、`WOS` 一位小数及 `CalcOH / CalcOH2` 的底色与批注，支持搜索、排序与分页）。
+  - **工作区四表标签栏重构**：将顶部数据状态条重构为 `[Global] [Local] | [MPS] [Month End]` 四张数据表切换卡片，与导出工作簿的四个 Sheet 一一对应；移除右侧冗余的操作日志文字，将 Local 文件名收进 `Local` 卡片悬停提示中，界面更紧凑清晰。
 - **v2.6.5**
   - **零需求过滤**：整合按周数截断（如前 26 周 AO）以及生成 `Month End` 时，自动剔除当前可见周列内 `AdjDmd` 全为 0 的 14 行数据组。
   - **SAP Code 兜底与联动**：当 `Item → Base → SAP` 未匹配到 `SAP Code` 时，自动提取 `US CATALOG`（去掉 `-` 及其后缀数字）填入 `SAP Code` 列，并用该兜底 `SAP Code` 继续查找分类与标准成本。

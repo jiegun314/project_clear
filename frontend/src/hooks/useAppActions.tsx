@@ -8,7 +8,7 @@ import type { BackendState } from './useBackendState';
 import type { TaskRunner } from './useTaskRunner';
 
 /** Which dataset the grid is showing. */
-export type SelectedKind = 'draft' | 'global' | 'local' | 'merged';
+export type SelectedKind = 'draft' | 'global' | 'local' | 'merged' | 'monthend';
 
 /**
  * What the data area is holding. The workspace is driven by the backend status:
@@ -81,10 +81,12 @@ export interface AppActions {
 }
 
 function selectable(s: Status, id: number): boolean {
+  if (id < 0 && s.hasIntegration && -id === s.integrationId) return true;
   return id > 0 && (id === s.draftId || id === s.globalId || id === s.localId || id === s.integrationId);
 }
 
 function kindOf(s: Status, id: number): SelectedKind {
+  if (id < 0 && s.hasIntegration && -id === s.integrationId) return 'monthend';
   if (id !== 0 && id === s.draftId) return 'draft';
   if (id !== 0 && id === s.globalId) return 'global';
   if (id !== 0 && id === s.localId) return 'local';

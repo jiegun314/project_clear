@@ -66,12 +66,31 @@ export function formatQuantity(raw: string | null | undefined, decimals = 0): st
 }
 
 /**
- * Rows whose second LOC column reads "WOS" carry weeks-of-supply, so their
- * week cells keep one decimal place instead of being rounded to whole numbers.
+ * Rows whose last index column (the element field name) reads "WOS" carry
+ * weeks-of-supply, so their week cells keep one decimal place instead of being
+ * rounded to whole numbers.
  */
 export function weekDecimals(index: string[] | null | undefined): number {
-  const secondLoc = (index?.[14] ?? '').trim().toUpperCase();
+  const lastIdx = index && index.length > 0 ? index.length - 1 : 14;
+  const secondLoc = (index?.[lastIdx] ?? '').trim().toUpperCase();
   return secondLoc === 'WOS' ? 1 : 0;
+}
+
+/** Returns the element field name from the last index column (O on MPS, R on Month End). */
+export function rowFieldName(index: string[] | null | undefined): string {
+  if (!index || index.length === 0) return '';
+  return (index[index.length - 1] ?? '').trim();
+}
+
+/** True when a row is Month End INV or Month End Value (rendered in red). */
+export function isMonthEndRedRow(index: string[] | null | undefined): boolean {
+  const f = rowFieldName(index).toUpperCase();
+  return f === 'MONTH END INV' || f === 'MONTH END VALUE';
+}
+
+/** True when a row is Month End Value (rendered with a leading '$' sign). */
+export function isMonthEndValueRow(index: string[] | null | undefined): boolean {
+  return rowFieldName(index).toUpperCase() === 'MONTH END VALUE';
 }
 
 /**
@@ -80,10 +99,12 @@ export function weekDecimals(index: string[] | null | undefined): number {
  * but is an identifier, and grouping it into 6,803 would change its meaning.
  */
 const QUANTITY_INDEX_COLUMNS = new Set([12, 13]); // M = BO, N = OH
+const MONTH_END_QUANTITY_INDEX_COLUMNS = new Set([15, 16]); // P = BO, Q = OH
 
-/** Formats one cell of the fixed A..O index block. */
-export function formatIndexCell(columnIndex: number, raw: string | null | undefined): string {
-  if (QUANTITY_INDEX_COLUMNS.has(columnIndex)) return formatQuantity(raw);
+/** Formats one cell of the fixed index block (15 cols A..O or 18 cols A..R). */
+export function formatIndexCell(columnIndex: number, raw: string | null | undefined, indexCount = 15): string {
+  const qtySet = indexCount === 18 ? MONTH_END_QUANTITY_INDEX_COLUMNS : QUANTITY_INDEX_COLUMNS;
+  if (qtySet.has(columnIndex)) return formatQuantity(raw);
   const text = (raw ?? '').trim();
   return text === '' ? DASH : text;
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1031,12 +1032,18 @@ type GridSource struct {
 	Expired   bool
 }
 
-// GridSource resolves a dataset id for the grid.
+// GridSource resolves a dataset id for the grid. A negative datasetID (-mergedID)
+// selects the calculated Month End view derived from that merged dataset.
 func (s *Service) GridSource(datasetID int64) (*GridSource, error) {
-	if datasetID <= 0 {
+	if datasetID == 0 {
 		return &GridSource{}, nil
 	}
-	d, err := s.db.Dataset(datasetID)
+	monthEndMode := datasetID < 0
+	realID := datasetID
+	if monthEndMode {
+		realID = -datasetID
+	}
+	d, err := s.db.Dataset(realID)
 	if err != nil || d == nil {
 		return &GridSource{}, err
 	}
@@ -1044,16 +1051,224 @@ func (s *Service) GridSource(datasetID int64) (*GridSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only the merged dataset is the integration; a newer Global/Local dataset is
-	// current and must not be labelled expired just because the week's merged
-	// result is.
 	current := expired && d.Kind == store.DatasetMerged
+	if monthEndMode {
+		cp := *d
+		cp.ID = datasetID
+		cp.Kind = "monthend"
+		cp.IndexNames = append([]string{}, mps.MonthEndHeaders...)
+		return &GridSource{Dataset: &cp, WeekCodes: parseWeekCodes(d.WeekCodes), Expired: current}, nil
+	}
 	return &GridSource{Dataset: d, WeekCodes: parseWeekCodes(d.WeekCodes), Expired: current}, nil
 }
 
-// Query runs a grid query for one dataset.
+// Query runs a grid query for one dataset. When q.DatasetID < 0, it builds the
+// Month End sheet for the merged dataset (-q.DatasetID) and applies search,
+// sorting and pagination in memory.
 func (s *Service) Query(q store.DatasetQuery) (*store.GridResult, error) {
+	if q.DatasetID < 0 {
+		return s.queryMonthEnd(q)
+	}
 	return s.db.QueryDataset(q)
+}
+
+func (s *Service) queryMonthEnd(q store.DatasetQuery) (*store.GridResult, error) {
+	mergedID := -q.DatasetID
+	d, rows, err := s.db.ExportRows(mergedID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, fmt.Errorf("数据集不存在")
+	}
+	targetWeeks := parseWeekCodes(d.WeekCodes)
+	cfg := s.cfg.Get()
+	lookup, err := s.db.MasterLookup()
+	if err != nil {
+		return nil, err
+	}
+	prices := make(map[string]mps.MonthEndPrice, len(lookup))
+	for item, l := range lookup {
+		prices[item] = mps.MonthEndPrice{
+			BaseCode: l.BaseCode, SapCode: l.SapCode,
+			Category: l.Category, StandardCost: l.StandardCost,
+		}
+	}
+	sapLookup, err := s.db.SapLookup()
+	if err != nil {
+		return nil, err
+	}
+	pricesBySap := make(map[string]mps.MonthEndPrice, len(sapLookup))
+	for sap, l := range sapLookup {
+		pricesBySap[sap] = mps.MonthEndPrice{
+			SapCode: l.SapCode, Category: l.Category, StandardCost: l.StandardCost,
+		}
+	}
+	sheet, err := mps.BuildMonthEnd(mps.MonthEndInput{
+		Weeks: targetWeeks, Rows: toMPSRows(rows),
+		PriceByItem: prices, PriceBySap: pricesBySap,
+		ExchangeRate: cfg.ExchangeRate,
+	})
+	if err != nil {
+		return nil, err
+	}
+	fillColors, err := s.db.FillColors()
+	if err != nil {
+		return nil, err
+	}
+
+	gridRows := make([]store.GridRow, 0, len(sheet.Rows))
+	for i, r := range sheet.Rows {
+		idx := make([]string, mps.MonthEndIndexCols)
+		copy(idx, r.Index[:])
+		weeks := make([]string, len(sheet.Weeks))
+		meta := make([]store.CellMeta, len(sheet.Weeks))
+		field := strings.TrimSpace(r.Index[mps.MonthEndIndexCols-1])
+		keepFill := strings.EqualFold(field, "CalcOH") || strings.EqualFold(field, "CalcOH2")
+		for w := range sheet.Weeks {
+			if w < len(r.Weeks) && r.Weeks[w] != nil {
+				switch v := r.Weeks[w].(type) {
+				case float64:
+					weeks[w] = strconv.FormatFloat(v, 'f', -1, 64)
+				case string:
+					weeks[w] = v
+				default:
+					weeks[w] = fmt.Sprint(v)
+				}
+			}
+			col := mps.MonthEndIndexCols + 1 + w
+			if keepFill {
+				if w < len(r.CFColors) && r.CFColors[w] != "" {
+					meta[w].Color = r.CFColors[w]
+				} else if col-1 < len(r.StyleIDs) {
+					meta[w].Color = fillColors[r.StyleIDs[col-1]]
+				}
+			}
+			if c, ok := r.Comments[col]; ok {
+				meta[w].Comment = c.Text
+				meta[w].Author = c.Author
+			}
+		}
+		gridRows = append(gridRows, store.GridRow{
+			Seq:      int64(i + 1),
+			Index:    idx,
+			Weeks:    weeks,
+			WeekMeta: meta,
+			FileName: r.FileName,
+			SrcRow:   r.SourceRow,
+		})
+	}
+
+	if kw := strings.ToLower(strings.TrimSpace(q.Search)); kw != "" {
+		filtered := gridRows[:0]
+		for _, gr := range gridRows {
+			matched := false
+			for _, cell := range gr.Index {
+				if strings.Contains(strings.ToLower(cell), kw) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				filtered = append(filtered, gr)
+			}
+		}
+		gridRows = filtered
+	}
+
+	sortMonthEndGridRows(gridRows, q.SortField, q.SortDesc, d.WeekCodes)
+
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	size := q.PageSize
+	if size < 1 {
+		size = 200
+	}
+	if size > 5000 {
+		size = 5000
+	}
+	total := len(gridRows)
+	start := (page - 1) * size
+	if start > total {
+		start = total
+	}
+	end := start + size
+	if end > total {
+		end = total
+	}
+	return &store.GridResult{
+		Rows:     gridRows[start:end],
+		Total:    total,
+		Page:     page,
+		PageSize: size,
+	}, nil
+}
+
+func sortMonthEndGridRows(rows []store.GridRow, field string, desc bool, weekCodes []string) {
+	if field == "" || field == "seq" {
+		if desc {
+			sort.SliceStable(rows, func(i, j int) bool { return rows[i].Seq > rows[j].Seq })
+		}
+		return
+	}
+	if strings.HasPrefix(field, "c") {
+		col, err := strconv.Atoi(strings.TrimPrefix(field, "c"))
+		if err != nil || col < 1 || col > mps.MonthEndIndexCols {
+			return
+		}
+		cIdx := col - 1
+		sort.SliceStable(rows, func(i, j int) bool {
+			a, b := rows[i].Index[cIdx], rows[j].Index[cIdx]
+			if a == b {
+				return rows[i].Seq < rows[j].Seq
+			}
+			if desc {
+				return a > b
+			}
+			return a < b
+		})
+		return
+	}
+	if strings.HasPrefix(field, "wk_") {
+		code := strings.TrimPrefix(field, "wk_")
+		wIdx := -1
+		for i, wc := range weekCodes {
+			if wc == code {
+				wIdx = i
+				break
+			}
+		}
+		if wIdx < 0 {
+			return
+		}
+		numOf := func(s string) (float64, bool) {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				return 0, false
+			}
+			n, err := strconv.ParseFloat(s, 64)
+			return n, err == nil
+		}
+		sort.SliceStable(rows, func(i, j int) bool {
+			na, oka := numOf(rows[i].Weeks[wIdx])
+			nb, okb := numOf(rows[j].Weeks[wIdx])
+			if oka != okb {
+				return oka // non-empty numeric cells sort before empty ones
+			}
+			if !oka && !okb {
+				return rows[i].Seq < rows[j].Seq
+			}
+			if na == nb {
+				return rows[i].Seq < rows[j].Seq
+			}
+			if desc {
+				return na > nb
+			}
+			return na < nb
+		})
+	}
 }
 
 // ---------------------------------------------------------------- export

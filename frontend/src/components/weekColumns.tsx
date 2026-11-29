@@ -2,7 +2,15 @@ import { Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { MessageSquare } from 'lucide-react';
 import { JNJ } from '../theme/jnj';
-import { formatQuantity, formatWeekStart, rawValueHint, weekDecimals } from '../lib/format';
+import {
+  DASH,
+  formatQuantity,
+  formatWeekStart,
+  isMonthEndRedRow,
+  isMonthEndValueRow,
+  rawValueHint,
+  weekDecimals,
+} from '../lib/format';
 import { weekSortKey } from '../lib/sortKeys';
 import { WEEK_WIDTH } from '../lib/gridWidth';
 import type { GridRow, Week } from '../types';
@@ -48,13 +56,26 @@ export function buildWeekColumns(
     render: (v: string, row: GridRow) => {
       const meta = row.weekMeta?.[i];
       // WOS (第二列 LOC) 行是"周供应量"，天然带小数，保留一位小数显示。
-      const text = formatQuantity(v, weekDecimals(row.index));
+      const baseText = formatQuantity(v, weekDecimals(row.index));
+      const isRed = isMonthEndRedRow(row.index);
+      const isDollar = isMonthEndValueRow(row.index);
+      const text = isDollar && baseText !== DASH ? `$${baseText}` : baseText;
       const n = Number((v ?? '').trim());
       const numeric = Number.isFinite(n);
       // The stored value is a tooltip rather than the display, so a rounded
       // cell can still be traced back to the number in the workbook.
-      const hint = rawValueHint(v, text);
-      const color = !numeric ? undefined : n < 0 ? JNJ.danger : n === 0 ? JNJ.textMuted : JNJ.ink;
+      const hint = rawValueHint(v, baseText);
+      const color = isRed
+        ? baseText === DASH
+          ? JNJ.textMuted
+          : JNJ.red
+        : !numeric
+          ? undefined
+          : n < 0
+            ? JNJ.danger
+            : n === 0
+              ? JNJ.textMuted
+              : JNJ.ink;
       return (
         <span
           style={{
@@ -71,7 +92,10 @@ export function buildWeekColumns(
             boxSizing: 'content-box',
           }}
         >
-          <span style={{ color, fontVariantNumeric: 'tabular-nums' }} title={hint || undefined}>
+          <span
+            style={{ color, fontWeight: isRed && baseText !== DASH ? 600 : undefined, fontVariantNumeric: 'tabular-nums' }}
+            title={hint || undefined}
+          >
             {text}
           </span>
           {meta?.comment && (

@@ -23,12 +23,12 @@ type DatasetQuery struct {
 
 // GridRow is one row of the data grid.
 type GridRow struct {
-	Seq      int64                 `json:"seq"`
-	Index    [mps.IndexCols]string `json:"index"`
-	Weeks    []string              `json:"weeks"`
-	WeekMeta []CellMeta            `json:"weekMeta"`
-	FileName string                `json:"fileName"`
-	SrcRow   int                   `json:"srcRow"`
+	Seq      int64      `json:"seq"`
+	Index    []string   `json:"index"`
+	Weeks    []string   `json:"weeks"`
+	WeekMeta []CellMeta `json:"weekMeta"`
+	FileName string     `json:"fileName"`
+	SrcRow   int        `json:"srcRow"`
 }
 
 // CellMeta is the per-week display detail: fill colour and note.
@@ -141,6 +141,7 @@ func (s *Store) QueryDataset(q DatasetQuery) (*GridResult, error) {
 		if err := rows.Scan(scan...); err != nil {
 			return nil, err
 		}
+		gr.Index = make([]string, mps.IndexCols)
 		for i := range idx {
 			gr.Index[i] = idx[i].String
 		}
@@ -224,6 +225,12 @@ func (s *Store) buildWeekMeta(weekCodes []string, styleJSON, commentsJSON, cfCol
 }
 
 func (s *Store) fillColors() (map[int]string, error) {
+	return s.FillColors()
+}
+
+// FillColors returns a map of persisted style ID to its normalized `#RRGGBB`
+// fill colour for cells that have a visible fill pattern.
+func (s *Store) FillColors() (map[int]string, error) {
 	list, err := s.LoadStyles()
 	if err != nil {
 		return nil, err

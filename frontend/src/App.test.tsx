@@ -174,7 +174,7 @@ describe('App', () => {
   it('shows the workspace counts in the status bar', async () => {
     await renderApp();
     expect(screen.getByText('2639 · Global v2 1,516 / Local v1 1,736')).toBeTruthy();
-    expect(screen.getByText(/Local 文件：local\.xlsx/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看 Local 数据' }).getAttribute('title')).toBe('Local 文件：local.xlsx');
     expect(screen.getByText('13 个文件 · 已导入')).toBeTruthy();
     // The grid title is derived from the header query; it can arrive a tick
     // after the status strip, so wait for it rather than assuming both land in
@@ -335,9 +335,13 @@ describe('App', () => {
     await waitFor(() => expect(mocked.discardWeekImports).toHaveBeenCalledWith('2639'));
   });
 
-  it('switches the grid between the completed sides', async () => {
+  it('switches the grid between the completed sides and Month End', async () => {
+    mocked.getStatus.mockResolvedValue(INTEGRATED);
     await renderApp();
-    await waitFor(() => expect(mocked.getGridHeader).toHaveBeenCalled());
+    await waitFor(() => expect(mocked.getGridHeader).toHaveBeenCalledWith(100));
+    mocked.getGridHeader.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '查看 Month End 数据' }));
+    await waitFor(() => expect(mocked.getGridHeader).toHaveBeenCalledWith(-100));
     mocked.getGridHeader.mockClear();
     fireEvent.click(screen.getByRole('button', { name: '查看 Global 数据' }));
     await waitFor(() => expect(mocked.getGridHeader).toHaveBeenCalledWith(11));

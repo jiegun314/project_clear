@@ -1,8 +1,8 @@
 import { Tooltip } from 'antd';
 import { JNJ } from '../theme/jnj';
 import type { ColumnsType } from 'antd/es/table';
-import { INDEX_WIDTHS, gridTableWidth } from './gridWidth';
-import { formatIndexCell } from './format';
+import { indexColumnWidth, gridTableWidth } from './gridWidth';
+import { formatIndexCell, isMonthEndRedRow } from './format';
 import { indexSortKey } from './sortKeys';
 import { buildWeekColumns } from '../components/weekColumns';
 import type { GridHeader, GridRow } from '../types';
@@ -35,6 +35,7 @@ export function buildGridColumns(opt: GridColumnOptions): {
   tableWidth: number | undefined;
 } {
   const names: string[] = opt.header?.indexNames ?? [];
+  const lastIndexCol = names.length > 0 ? names.length - 1 : 14;
   const indexCols: ColumnsType<GridRow> = names.map((name, i) => ({
     title: (
       <Tooltip title={opt.indexTitle(i + 1)}>
@@ -43,13 +44,21 @@ export function buildGridColumns(opt: GridColumnOptions): {
     ),
     dataIndex: ['index', i],
     key: indexSortKey(i),
-    width: INDEX_WIDTHS[i] ?? 120,
-    fixed: i === 8 || i === 14 ? 'left' : undefined,
+    width: indexColumnWidth(names.length, i),
+    fixed: i === 8 || i === lastIndexCol ? 'left' : undefined,
     ellipsis: true,
     render: (v: string, row) => {
       const label = opt.cellTitle?.(row);
+      const isRedField = i === lastIndexCol && isMonthEndRedRow(row.index);
       const cell = (
-        <span style={{ color: v === '' ? JNJ.textMuted : undefined }}>{formatIndexCell(i, v)}</span>
+        <span
+          style={{
+            color: isRedField ? JNJ.red : v === '' ? JNJ.textMuted : undefined,
+            fontWeight: isRedField ? 600 : undefined,
+          }}
+        >
+          {formatIndexCell(i, v, names.length)}
+        </span>
       );
       return label ? <Tooltip title={label}>{cell}</Tooltip> : cell;
     },

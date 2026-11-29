@@ -22,7 +22,8 @@ export interface DataGridProps {
 /** The explicit name of the dataset in the title bar: the table's content
  * changes with the selected side, so this must never be ambiguous. */
 function datasetBadge(kind: string, version: number): string {
-  if (kind === 'merged') return `整合数据 v${version}`;
+  if (kind === 'monthend') return `Month End 数据 v${version}`;
+  if (kind === 'merged') return `MPS 数据 v${version}`;
   if (kind === 'local') return `Local 数据 v${version}`;
   if (version === 0) return 'Global 草稿';
   return `Global 数据 v${version}`;

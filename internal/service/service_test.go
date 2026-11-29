@@ -664,3 +664,57 @@ func TestActivateWeekRefusesAnEmptyWeek(t *testing.T) {
 		t.Fatal("expected an empty-week error")
 	}
 }
+
+func TestMonthEndGridSourceAndQuery(t *testing.T) {
+	s := newTestService(t)
+	gRows := testGroup("I1", "WH_CNB")
+	for i := range gRows {
+		if gRows[i].Index[14] == "CalcOH" {
+			gRows[i].CFColors = []string{"#00FF00"}
+			gRows[i].Comments = mps.CommentMap{16: {Text: "库存提示", Author: "me"}}
+		}
+	}
+	addGlobal(t, s, gRows...)
+	addLocal(t, s, testGroup("I1", "WH_CNB")...)
+	res, _, _, err := s.Commit(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	monthEndID := -res.Merged.ID
+	src, err := s.GridSource(monthEndID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Dataset == nil || src.Dataset.Kind != "monthend" || len(src.Dataset.IndexNames) != mps.MonthEndIndexCols {
+		t.Fatalf("month end grid source = %+v", src.Dataset)
+	}
+
+	grid, err := s.Query(store.DatasetQuery{DatasetID: monthEndID, Page: 1, PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grid.Total != 14 || len(grid.Rows) != 14 {
+		t.Fatalf("month end grid total=%d rows=%d, want 14", grid.Total, len(grid.Rows))
+	}
+	var foundINV, foundVal, foundCalcOH bool
+	for _, r := range grid.Rows {
+		if len(r.Index) != mps.MonthEndIndexCols {
+			t.Fatalf("row index len = %d, want %d", len(r.Index), mps.MonthEndIndexCols)
+		}
+		switch r.Index[17] {
+		case "Month End INV":
+			foundINV = true
+		case "Month End Value":
+			foundVal = true
+		case "CalcOH":
+			foundCalcOH = true
+			if len(r.WeekMeta) == 0 || r.WeekMeta[0].Color != "#00FF00" || r.WeekMeta[0].Comment != "库存提示" {
+				t.Fatalf("CalcOH weekMeta = %+v", r.WeekMeta)
+			}
+		}
+	}
+	if !foundINV || !foundVal || !foundCalcOH {
+		t.Fatalf("foundINV=%v foundVal=%v foundCalcOH=%v", foundINV, foundVal, foundCalcOH)
+	}
+}

@@ -33,10 +33,18 @@ export function DataStatusStrip({
   }
 
   const s = state.status;
-  const chips: { key: SelectedKind; id: number; label: string; detail: string; enabled: boolean }[] = [
+  type Chip = {
+    key: SelectedKind;
+    id: number;
+    label: string;
+    detail: string;
+    enabled: boolean;
+    group: 'input' | 'output';
+  };
+  const chips: Chip[] = [
     {
       key: 'draft',
-      id: s.draftId,
+      id: s.hasDraft ? s.draftId : s.globalId,
       label: s.hasDraft ? 'Global 导入中' : 'Global',
       detail: s.hasDraft
         ? `${s.draftFiles} 文件 · ${s.draftRows.toLocaleString()} 行`
@@ -44,6 +52,7 @@ export function DataStatusStrip({
           ? `v${s.globalVersion} · ${s.globalRows.toLocaleString()} 行`
           : '未导入',
       enabled: s.hasDraft || s.hasGlobal,
+      group: 'input',
     },
     {
       key: 'local',
@@ -51,97 +60,76 @@ export function DataStatusStrip({
       label: 'Local',
       detail: s.hasLocal ? `v${s.localVersion} · ${s.localRows.toLocaleString()} 行` : '未导入',
       enabled: s.hasLocal,
+      group: 'input',
     },
     {
       key: 'merged',
       id: s.integrationId,
-      label: '整合',
+      label: 'MPS',
       detail: s.hasIntegration
         ? s.integrationExpired
           ? '已过期'
           : `${s.integrationRows.toLocaleString()} 行`
         : '未整合',
       enabled: s.hasIntegration,
+      group: 'output',
+    },
+    {
+      key: 'monthend',
+      id: s.hasIntegration ? -s.integrationId : 0,
+      label: 'Month End',
+      detail: s.hasIntegration
+        ? s.integrationExpired
+          ? '已过期'
+          : `${s.integrationRows.toLocaleString()} 行`
+        : '未整合',
+      enabled: s.hasIntegration,
+      group: 'output',
     },
   ];
-  // The draft and the completed Global are two states of the same side; only one
-  // chip is shown, and it targets whichever is current.
-  if (s.hasDraft) chips[0].id = s.draftId;
-  else chips[0].id = s.globalId;
 
   const expired = s.integrationExpired;
   const bg = expired || s.hasDraft || !s.hasGlobal || !s.hasLocal ? JNJ.warningSoft : JNJ.successSoft;
   const border = expired || s.hasDraft || !s.hasGlobal || !s.hasLocal ? '#F0DCB8' : '#CBE6D5';
   const fg = expired || s.hasDraft || !s.hasGlobal || !s.hasLocal ? JNJ.warning : JNJ.success;
-  const note = (() => {
-    if (s.hasDraft) return '点工具栏「完成 Global 导入」后这份数据才可整合';
-    if (expired) return '有新导入，整合已过期，请重新整合';
-    if (!s.hasGlobal) return '还需要导入 Global 数据';
-    if (!s.hasLocal) return '还需要导入本地 MPS 文件';
-    if (!s.hasIntegration) return '两份数据已就绪，可以整合';
-    return '整合完成';
-  })();
+
+  const renderChip = (c: Chip) => {
+    const active = state.selected === c.id && c.enabled;
+    return (
+      <button
+        key={c.key}
+        type="button"
+        disabled={!c.enabled || !onSelectDataset}
+        onClick={() => c.enabled && onSelectDataset?.(c.id)}
+        aria-label={`查看 ${c.label} 数据`}
+        aria-pressed={active}
+        title={c.key === 'local' && s.localFileName ? `Local 文件：${s.localFileName}` : undefined}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          border: `1px solid ${active ? JNJ.red : JNJ.border}`,
+          background: active ? JNJ.red : JNJ.surface,
+          color: active ? '#fff' : c.enabled ? JNJ.ink : JNJ.textMuted,
+          borderRadius: 3,
+          padding: '1px 7px',
+          fontSize: 12,
+          cursor: c.enabled ? 'pointer' : 'default',
+        }}
+      >
+        <span style={{ fontWeight: 600 }}>{c.label}</span>
+        <span style={{ opacity: 0.85 }}>{c.detail}</span>
+      </button>
+    );
+  };
 
   return (
     <Strip bg={bg} border={border} fg={fg}>
       {expired ? <TriangleAlert size={14} /> : <Combine size={14} />}
       <b>{expired ? '整合已过期' : s.hasDraft ? '待完成导入' : '本周数据'}</b>
-      {chips.map((c) => {
-        const active = state.selected === c.id && c.enabled;
-        return (
-          <button
-            key={c.key}
-            type="button"
-            disabled={!c.enabled || !onSelectDataset}
-            onClick={() => c.enabled && onSelectDataset?.(c.id)}
-            aria-label={`查看 ${c.label} 数据`}
-            aria-pressed={active}
-            title={c.key === 'local' && s.localFileName ? `Local 文件：${s.localFileName}` : undefined}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              border: `1px solid ${active ? JNJ.red : JNJ.border}`,
-              background: active ? JNJ.red : JNJ.surface,
-              color: active ? '#fff' : c.enabled ? JNJ.ink : JNJ.textMuted,
-              borderRadius: 3,
-              padding: '1px 7px',
-              fontSize: 12,
-              cursor: c.enabled ? 'pointer' : 'default',
-            }}
-          >
-            <span style={{ fontWeight: 600 }}>{c.label}</span>
-            <span style={{ opacity: 0.85 }}>{c.detail}</span>
-          </button>
-        );
-      })}
-      {s.hasLocal && s.localFileName && (
-        <span
-          title={`Local 文件：${s.localFileName}`}
-          style={{
-            color: JNJ.textMuted,
-            maxWidth: 260,
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            flexShrink: 1,
-          }}
-        >
-          · Local 文件：{s.localFileName}
-        </span>
-      )}
-      <span
-        style={{
-          color: JNJ.textMuted,
-          minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          flexShrink: 1,
-        }}
-      >
-        · {note}
-      </span>
+      {chips.filter((c) => c.group === 'input').map(renderChip)}
+      <span style={{ width: 1, height: 14, background: border, margin: '0 2px' }} aria-hidden="true" />
+      {chips.filter((c) => c.group === 'output').map(renderChip)}
       {s.canDiscardWeek && onDiscardWeek && (
         <button
           type="button"
@@ -208,7 +196,8 @@ export function titleFor(state: DataState): string {
     if (kind === 'draft') return '数据工作台 - Global（导入中）';
     if (kind === 'local') return `数据工作台 - Local v${s.localVersion}`;
     if (kind === 'global') return `数据工作台 - Global v${s.globalVersion}`;
-    return `数据工作台 - 已整合（周码 ${s.integrationWeek || s.activeWeek}）`;
+    if (kind === 'monthend') return `数据工作台 - Month End（周码 ${s.integrationWeek || s.activeWeek}）`;
+    return `数据工作台 - MPS（周码 ${s.integrationWeek || s.activeWeek}）`;
   }
   if (state.kind === 'cleared') return '数据工作台 - 已清空';
   return '数据工作台';

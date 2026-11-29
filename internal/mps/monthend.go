@@ -72,11 +72,13 @@ type MonthEndInput struct {
 
 // MonthEndRow is one output row: A..R followed by the week values.
 type MonthEndRow struct {
-	Index    [MonthEndIndexCols]string
-	Weeks    []any
-	StyleIDs []int
-	CFColors []string
-	Comments CommentMap
+	Index     [MonthEndIndexCols]string
+	Weeks     []any
+	StyleIDs  []int
+	CFColors  []string
+	Comments  CommentMap
+	FileName  string
+	SourceRow int
 }
 
 // MonthEndSheet is the calculated Month End page.
@@ -294,6 +296,8 @@ func BuildMonthEnd(in MonthEndInput) (*MonthEndSheet, error) {
 				copy(r.CFColors, src.CFColors)
 			}
 			r.Comments = shiftMonthEndComments(src.Comments)
+			r.FileName = src.FileName
+			r.SourceRow = src.SourceRow
 			switch field {
 			case "AdjInbound":
 				for j := range r.Weeks {

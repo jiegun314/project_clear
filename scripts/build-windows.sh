@@ -93,7 +93,14 @@ cp "$EXE" "$PKG/"
   Windows 10 / 11，需要 Microsoft Edge WebView2 运行时（系统一般已预装；
   如提示缺少，请安装 Microsoft Edge WebView2 Runtime Evergreen 版）。
 
-本版更新（v2.6.5）
+本版更新（v2.6.6）
+  1. 数据工作台新增 Month End 视图：整合完成后默认展示 MPS 页，点击顶部 Month End 卡片
+     即可直接查看 18 列索引（含 Base Code / SAP Code / Category）与月末周计算结果（不显示前两行合计，
+     完整保留 Month End INV / Value 红字与美金符号取整、WOS 一位小数及 CalcOH / CalcOH2 底色和批注）。
+  2. 顶部数据状态栏重构为 [Global] [Local] | [MPS] [Month End] 四张数据表切换卡片，
+     移除右侧冗余操作状态文字（Local 文件名移入 Local 卡片悬停提示），布局更紧凑清晰。
+
+包含 v2.6.5 的改动
   1. 整合截断周数后及生成 Month End 时，自动剔除当前可见周列内 AdjDmd 全为 0 的 14 行数据组。
   2. SAP Code 未匹配为空时，自动取 US CATALOG（如有“-”则去掉杠及杠后数字）填入 SAP Code 列，
      并用该兜底 SAP Code 继续查找分类与标准成本。
