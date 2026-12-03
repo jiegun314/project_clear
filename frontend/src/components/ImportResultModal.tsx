@@ -1,5 +1,5 @@
 import { Modal, Table, Tag, Statistic, Alert, Space, Typography } from 'antd';
-import { CheckCircle2, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleAlert, XCircle } from 'lucide-react';
 import { JNJ } from '../theme/jnj';
 import type { FileResult, ImportResult } from '../types';
 
@@ -10,7 +10,8 @@ export interface ImportResultModalProps {
 }
 
 /** The title, per action: a Global draft, a Local dataset, or a discard. */
-function actionTitle(action: string): string {
+function actionTitle(action: string, cancelled?: boolean): string {
+  if (cancelled) return '已停止 Global 导入';
   switch (action) {
     case 'import':
     case 'add':
@@ -28,8 +29,10 @@ function actionTitle(action: string): string {
 export function ImportResultModal({ open, result, onClose }: ImportResultModalProps) {
   if (!result) return null;
   const failed = result.failed;
-  const tone = failed === 0 ? JNJ.success : result.ok === 0 ? JNJ.danger : JNJ.warning;
+  const cancelled = Boolean(result.cancelled);
+  const tone = cancelled ? JNJ.warning : failed === 0 ? JNJ.success : result.ok === 0 ? JNJ.danger : JNJ.warning;
   const draft = result.draft;
+  const processed = result.ok + result.failed;
 
   return (
     <Modal
@@ -41,14 +44,17 @@ export function ImportResultModal({ open, result, onClose }: ImportResultModalPr
       width={880}
       title={
         <span style={{ color: tone, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          {failed === 0 ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
-          {actionTitle(result.action)}
+          {cancelled ? <CircleAlert size={18} /> : failed === 0 ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+          {actionTitle(result.action, cancelled)}
           {failed > 0 ? `（${failed} 个文件失败）` : ''}
         </span>
       }
     >
       <Space size={40} style={{ margin: '8px 0 16px' }}>
-        <Statistic title="处理文件" value={result.total} />
+        <Statistic
+          title="处理文件"
+          value={cancelled ? `${processed} / ${result.total}` : result.total}
+        />
         <Statistic title="成功" value={result.ok} styles={{ content: { color: JNJ.success } }} />
         <Statistic title="失败" value={result.failed} styles={{ content: { color: failed ? JNJ.danger : undefined } }} />
         <Statistic title="导入行数" value={result.rowsKept} />
@@ -56,13 +62,17 @@ export function ImportResultModal({ open, result, onClose }: ImportResultModalPr
       </Space>
 
       <Space style={{ marginBottom: 12 }} wrap>
-        <Tag color={JNJ.red.replace('#', '')} style={{ color: '#fff', background: JNJ.red, border: 'none' }}>
-          周码 {result.weekCode}
-        </Tag>
-        <Tag>起始日期 {result.weekStart}</Tag>
-        <Tag>周列 {result.weekCodes?.length ?? 0} 个</Tag>
+        {result.weekCode && (
+          <Tag color={JNJ.red.replace('#', '')} style={{ color: '#fff', background: JNJ.red, border: 'none' }}>
+            周码 {result.weekCode}
+          </Tag>
+        )}
+        {result.weekStart && <Tag>起始日期 {result.weekStart}</Tag>}
+        {(result.weekCodes?.length ?? 0) > 0 && <Tag>周列 {result.weekCodes.length} 个</Tag>}
         {draft ? (
           <Tag style={{ background: JNJ.warningSoft, color: JNJ.warning, borderColor: '#F0DCB8' }}>草稿（待完成导入）</Tag>
+        ) : cancelled ? (
+          <Tag style={{ background: JNJ.warningSoft, color: JNJ.warning, borderColor: '#F0DCB8' }}>已停止（未写入数据）</Tag>
         ) : (
           <Tag style={{ background: JNJ.successSoft, color: JNJ.success, borderColor: '#CBE6D5' }}>Local v{result.version}</Tag>
         )}
@@ -75,6 +85,20 @@ export function ImportResultModal({ open, result, onClose }: ImportResultModalPr
           </Typography.Text>
         ) : null}
       </Space>
+
+      {cancelled && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="导入已手动停止"
+          description={
+            draft
+              ? `已保留停止前成功读取的 ${result.ok} 个文件（${result.rowsKept.toLocaleString()} 行）到 Global 导入草稿，未读取的 ${Math.max(0, result.total - processed)} 个文件已跳过；如需补充可使用「添加 Global 源文件」。`
+              : '已在首个有效文件读取完成前停止，本次未写入任何数据。'
+          }
+        />
+      )}
 
       {draft && (
         <Alert

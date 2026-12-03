@@ -18,7 +18,7 @@ import type {
 vi.mock('./services/api', () => ({
   api: {
     getStatus: vi.fn(), getConfig: vi.fn(), getFiles: vi.fn(),
-    importFolder: vi.fn(), addFiles: vi.fn(), finishGlobalMPS: vi.fn(), importLocalMPS: vi.fn(),
+    importFolder: vi.fn(), addFiles: vi.fn(), cancelImport: vi.fn(), finishGlobalMPS: vi.fn(), importLocalMPS: vi.fn(),
     commit: vi.fn(), activateWeek: vi.fn(), discardDraft: vi.fn(), discardWeekImports: vi.fn(),
     exportDataset: vi.fn(), exportBundle: vi.fn(), quit: vi.fn(),
     getGridHeader: vi.fn(), queryData: vi.fn(),
@@ -369,5 +369,50 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText('退出 CLEAR？').length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByRole('button', { name: /退\s*出/ }).at(-1)!);
     await waitFor(() => expect(mocked.quit).toHaveBeenCalled());
+  });
+
+  it('allows stopping a running Global import and shows the partial result', async () => {
+    let resolveImport!: (r: ImportResult) => void;
+    mocked.importFolder.mockImplementation(
+      () =>
+        new Promise<ImportResult>((resolve) => {
+          resolveImport = resolve;
+        }),
+    );
+    mocked.cancelImport.mockResolvedValue(undefined);
+    await renderApp();
+
+    fireEvent.click(screen.getByRole('button', { name: /导入 Global 文件夹/ }));
+    const stopBtn = await screen.findByRole('button', { name: /停止导入/ });
+    fireEvent.click(stopBtn);
+    await waitFor(() => expect(mocked.cancelImport).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('正在停止…')).toBeTruthy();
+
+    mocked.getStatus.mockResolvedValue(DRAFT);
+    resolveImport({
+      action: 'import',
+      weekCode: '2639',
+      weekStart: '2026-09-21',
+      weekCodes: [{ code: '2639', year: 26, weekNo: 39, start: '2026-09-21' }],
+      indexNames: [],
+      total: 10,
+      ok: 3,
+      failed: 0,
+      rowsKept: 420,
+      files: [],
+      warnings: [],
+      durationMs: 120,
+      draft: true,
+      datasetId: 10,
+      localRows: 0,
+      version: 0,
+      expired: false,
+      rowCount: 420,
+      fileCount: 3,
+      cancelled: true,
+    });
+
+    expect(await screen.findByText('已停止 Global 导入')).toBeTruthy();
+    expect(screen.getByText('导入已手动停止')).toBeTruthy();
   });
 });

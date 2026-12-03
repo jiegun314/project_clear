@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
@@ -11,6 +12,40 @@ import (
 )
 
 // ---------------------------------------------------------------- imports
+
+func (a *App) beginImport() (context.Context, func()) {
+	parent := a.runCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	a.importMu.Lock()
+	a.importCancel = cancel
+	a.importMu.Unlock()
+	return ctx, func() {
+		a.importMu.Lock()
+		a.importCancel = nil
+		a.importMu.Unlock()
+		cancel()
+	}
+}
+
+// CancelImport stops an active Global import after the current file finishes.
+func (a *App) CancelImport() {
+	a.importMu.Lock()
+	cancel := a.importCancel
+	a.importMu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	if a.log != nil {
+		a.log.Warn("导入", "收到停止导入请求，将在当前文件处理完成后停止")
+	}
+	if a.ctx != nil {
+		a.progress("正在停止导入…", 0, 0)
+	}
+}
 
 // ImportFolder asks for a folder and writes every workbook inside it into a
 // fresh Global draft.
@@ -28,7 +63,9 @@ func (a *App) ImportFolder() (out *service.ImportResult, err error) {
 	}
 	dir := picked[0]
 	a.rememberDir(dir)
-	res, err := a.svc.ImportFolder(dir, a.progress)
+	ctx, done := a.beginImport()
+	defer done()
+	res, err := a.svc.ImportFolderCtx(ctx, dir, a.progress)
 	if err != nil {
 		wr.EventsEmit(a.ctx, "task:done", map[string]any{"ok": false, "message": err.Error()})
 		return nil, err
@@ -54,7 +91,9 @@ func (a *App) AddFiles() (out *service.ImportResult, err error) {
 	if len(paths) == 1 {
 		a.rememberDir(filepath.Dir(paths[0]))
 	}
-	res, err := a.svc.AddFiles(paths, a.progress)
+	ctx, done := a.beginImport()
+	defer done()
+	res, err := a.svc.AddFilesCtx(ctx, paths, a.progress)
 	if err != nil {
 		wr.EventsEmit(a.ctx, "task:done", map[string]any{"ok": false, "message": err.Error()})
 		return nil, err

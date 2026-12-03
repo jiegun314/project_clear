@@ -13,6 +13,8 @@ export function AddFiles():Promise<service.ImportResult>;
 
 export function ApplyUpdate():Promise<void>;
 
+export function CancelImport():Promise<void>;
+
 export function CheckUpdate():Promise<view.UpdateInfo>;
 
 export function ClearLogs():Promise<void>;

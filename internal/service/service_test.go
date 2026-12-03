@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -716,5 +717,42 @@ func TestMonthEndGridSourceAndQuery(t *testing.T) {
 	}
 	if !foundINV || !foundVal || !foundCalcOH {
 		t.Fatalf("foundINV=%v foundVal=%v foundCalcOH=%v", foundINV, foundVal, foundCalcOH)
+	}
+}
+
+func TestAddFilesCtxCancelledBeforeAnyFile(t *testing.T) {
+	s := newTestService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	res, err := s.AddFilesCtx(ctx, []string{"/nonexistent/a.xlsx", "/nonexistent/b.xlsx"}, nil)
+	if err != nil {
+		t.Fatalf("expected cancelled result without error, got %v", err)
+	}
+	if !res.Cancelled || res.Draft || res.OK != 0 || res.Total != 2 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestAddFilesCtxCancelledAfterFirstFile(t *testing.T) {
+	s := newTestService(t)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// First file fails to open (fast, no Excel fixture needed), then progress
+	// for the second file sees the cancellation. Even when 0 files succeeded,
+	// the processed count and file list up to cancellation are returned.
+	calls := 0
+	res, err := s.AddFilesCtx(ctx, []string{"/nonexistent/a.xlsx", "/nonexistent/b.xlsx"}, func(stage string, done, total int) {
+		calls++
+		if calls == 1 {
+			// Cancel after the first file starts so the second file is skipped.
+			cancel()
+		}
+	})
+	if err != nil {
+		t.Fatalf("expected cancelled result without error, got %v", err)
+	}
+	if !res.Cancelled || res.Total != 2 || res.Failed != 1 || len(res.Files) != 1 {
+		t.Fatalf("unexpected result: %+v", res)
 	}
 }

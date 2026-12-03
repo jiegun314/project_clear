@@ -480,6 +480,7 @@ export namespace service {
 	    expired: boolean;
 	    rowCount: number;
 	    fileCount: number;
+	    cancelled?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ImportResult(source);
@@ -507,6 +508,7 @@ export namespace service {
 	        this.expired = source["expired"];
 	        this.rowCount = source["rowCount"];
 	        this.fileCount = source["fileCount"];
+	        this.cancelled = source["cancelled"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

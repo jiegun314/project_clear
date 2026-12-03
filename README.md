@@ -206,11 +206,11 @@ Month End 页按 ITEM + 仓库的 14 行数据组计算，字段名、计算口�
 ```bash
 # macOS（Apple Silicon）
 ./scripts/build-darwin.sh
-# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.7-darwin-arm64.zip
+# 产物：build/bin/CLEAR.app 与 dist/CLEAR-2.6.8-darwin-arm64.zip
 
 # Windows（在 Windows 上）
 ./scripts/build-windows.sh
-# 产物：dist/CLEAR-2.6.7-windows-amd64.zip
+# 产物：dist/CLEAR-2.6.8-windows-amd64.zip
 ```
 
 构建脚本会在 `wails build -clean` 前把 `build/bin/data` 与 `build/bin/config` 暂存到 `build/.clear-build-stash`，
@@ -295,10 +295,12 @@ Global 还在草稿（先点「完成 Global 导入」），或 Local 还没导�
 
 ## 10. 版本历史
 
-当前版本：**v2.6.7**（按时间倒序排列）
+当前版本：**v2.6.8**（按时间倒序排列）
 
 ### v2.6.x — Month End 财务测算与自动更新
 
+- **v2.6.8**
+  - **Global 导入支持随时打断并返还部分结果**：导入或添加 Global 源文件耗时较长时，顶部工具栏「处理中…」旁新增红色 **「停止导入」** 按钮；点击后会在当前文件读取完成后立即停止后续文件，将已成功读取的文件保存至 Global 草稿（若尚未读完首个有效文件则不写入），并立即弹出导入结果窗口展示已处理的文件明细与统计信息。
 - **v2.6.7**
   - **主数据两级分层与就近导入**：主数据页面第一级拆分为「代码映射」与「产品价格」两个独立 Tab；「代码映射」下保留 `Item → Base` / `Base → SAP` / `SAP → Category` 三个子 Tab。两份工作簿的导入按钮从页面右上角下沉至第一级 Tab 栏右侧，对应显示「导入匹配工作簿」与「导入价格工作簿」及各自的最后导入时间，彻底明确数据归属与导入范围。
   - **数据表格标题栏重构与去重**：重构红色主数据表格顶栏，清理冗余的「数据工作台 - 」前缀、重复的「MPS 数据」及重复的周码显示；左侧直接呈现纯粹业务名（`MPS 整合数据` / `Month End 测算数据` / `Global 基础数据` / `Local 基础数据`），属性信息合并为单一紧凑的半透明元数据胶囊（如 `[ v2 · 周码 2648 · 2026-11-23 ]`），视觉清爽开阔。

@@ -90,6 +90,9 @@ export default function App() {
         countLabel={countLabel}
         failedCount={backend.files?.failedCount ?? backend.status?.draftFailed ?? 0}
         hasUpdate={Boolean(updateInfo?.hasUpdate)}
+        importingGlobal={actions.importingGlobal}
+        cancellingImport={actions.cancellingImport}
+        onCancelImport={() => void actions.cancelImport()}
         onImport={() => void actions.runImport('import')}
         onAdd={() => void actions.runImport('add')}
         onFinish={() => void actions.runFinishGlobal()}

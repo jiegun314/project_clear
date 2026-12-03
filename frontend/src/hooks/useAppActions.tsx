@@ -59,6 +59,9 @@ export interface AppActions {
   summary: { open: boolean; title: string; tone: 'success' | 'neutral'; items: SummaryItem[] };
   closeSummary: () => void;
   runImport: (kind: 'import' | 'add') => Promise<void>;
+  importingGlobal: boolean;
+  cancellingImport: boolean;
+  cancelImport: () => Promise<void>;
   runFinishGlobal: () => Promise<void>;
   runImportLocal: () => Promise<void>;
   /** Opens the range dialog; the actual commit happens in confirmMerge. */
@@ -126,6 +129,8 @@ export function useAppActions(backend: BackendState, tasks: TaskRunner): AppActi
   const [selectedDataset, setSelectedDataset] = useState(0);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeWeeks, setMergeWeeks] = useState(26);
+  const [importingGlobal, setImportingGlobal] = useState(false);
+  const [cancellingImport, setCancellingImport] = useState(false);
   const [lastEvent, setLastEvent] = useState<LastEvent>({ kind: 'none' });
   const [summary, setSummary] = useState<AppActions['summary']>({
     open: false,
@@ -153,16 +158,31 @@ export function useAppActions(backend: BackendState, tasks: TaskRunner): AppActi
 
   const runImport = async (kind: 'import' | 'add') => {
     tasks.begin(kind === 'import' ? '导入 Global' : '添加 Global', 0, 0);
+    setImportingGlobal(true);
+    setCancellingImport(false);
     let ok = false;
     try {
       const res = await (kind === 'import' ? api.importFolder() : api.addFiles());
       if (!res) return;
       await finishImport(res);
-      ok = true;
+      ok = !res.cancelled;
     } catch (e) {
       tasks.setNotice({ type: 'error', text: errorText(e) });
     } finally {
+      setImportingGlobal(false);
+      setCancellingImport(false);
       tasks.finish(ok);
+    }
+  };
+
+  const cancelImport = async () => {
+    if (!importingGlobal || cancellingImport) return;
+    setCancellingImport(true);
+    try {
+      await api.cancelImport();
+    } catch (e) {
+      setCancellingImport(false);
+      tasks.setNotice({ type: 'error', text: errorText(e) });
     }
   };
 
@@ -496,6 +516,9 @@ export function useAppActions(backend: BackendState, tasks: TaskRunner): AppActi
     gridDatasetId: dataState.kind === 'workspace' ? dataState.selected : 0,
     selectDataset: (datasetId: number) => setSelectedDataset(datasetId),
     runImport,
+    importingGlobal,
+    cancellingImport,
+    cancelImport,
     runFinishGlobal,
     runImportLocal,
     runCommit,

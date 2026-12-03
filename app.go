@@ -44,7 +44,7 @@ import (
 const (
 	AppName    = "CLEAR"
 	AppFull    = "Consolidation & Loading of Enterprise Analytics for Replenishment"
-	AppVersion = "2.6.7"
+	AppVersion = "2.6.8"
 )
 
 // App is the object whose exported methods are bound to the frontend.
@@ -71,6 +71,9 @@ type App struct {
 	// faster than the backend can wait for it instead of failing outright.
 	bootDone chan struct{}
 	bootErr  error
+
+	importMu     sync.Mutex
+	importCancel context.CancelFunc
 }
 
 // NewApp builds the application object.

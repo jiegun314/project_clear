@@ -86,6 +86,7 @@ export interface ImportResult {
   expired: boolean;
   rowCount: number;
   fileCount: number;
+  cancelled?: boolean;
 }
 
 export interface FinishResult {

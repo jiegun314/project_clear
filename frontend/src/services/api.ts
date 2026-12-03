@@ -38,6 +38,7 @@ interface AppBindings {
   GetStatus(): Promise<Status>;
   ImportFolder(): Promise<ImportResult | null>;
   AddFiles(): Promise<ImportResult | null>;
+  CancelImport(): Promise<void>;
   FinishGlobalMPS(confirmFailures: boolean): Promise<FinishResult>;
   ImportLocalMPS(): Promise<ImportResult | null>;
   Commit(weekLimit: number): Promise<CommitResult>;
@@ -101,6 +102,8 @@ export const api = {
   importFolder: () => app().ImportFolder(),
   /** Adds files to the open Global draft (copy-on-write when it is complete). */
   addFiles: () => app().AddFiles(),
+  /** Stops an active Global import after the current file finishes. */
+  cancelImport: () => app().CancelImport(),
   /** Completes the Global draft; failures have to be acknowledged. */
   finishGlobalMPS: (confirmFailures: boolean) => app().FinishGlobalMPS(confirmFailures),
   /** The Local workbook is a complete dataset on its own. */

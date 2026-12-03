@@ -12,6 +12,7 @@ import {
   Info,
   Power,
   BookOpen,
+  Square,
 } from 'lucide-react';
 import { JNJ } from '../theme/jnj';
 
@@ -27,6 +28,9 @@ export interface ToolbarProps {
   countLabel: string;
   failedCount: number;
   hasUpdate?: boolean;
+  importingGlobal?: boolean;
+  cancellingImport?: boolean;
+  onCancelImport?: () => void;
   onImport: () => void;
   onAdd: () => void;
   onFinish: () => void;
@@ -255,7 +259,24 @@ export function Toolbar(p: ToolbarProps) {
       {divider}
       {renderActions(mergeActions)}
       {divider}
-      {p.busy && <span style={{ marginLeft: 12, color: JNJ.red, fontSize: 12 }}>处理中…</span>}
+      {p.busy && (
+        <span style={{ marginLeft: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: JNJ.red, fontSize: 12 }}>
+            {p.cancellingImport ? '正在停止…' : '处理中…'}
+          </span>
+          {p.importingGlobal && p.onCancelImport && (
+            <Button
+              size="small"
+              danger
+              icon={<Square size={12} />}
+              loading={p.cancellingImport}
+              onClick={p.onCancelImport}
+            >
+              停止导入
+            </Button>
+          )}
+        </span>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
         {renderActions(appActions)}
       </div>

@@ -5,6 +5,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -63,6 +64,8 @@ type ImportResult struct {
 	// RowCount/FileCount are the dataset's totals after the action.
 	RowCount  int `json:"rowCount"`
 	FileCount int `json:"fileCount"`
+	// Cancelled is true when the user stopped a Global import early.
+	Cancelled bool `json:"cancelled,omitempty"`
 }
 
 // FinishResult reports a Global draft that has just been completed.
@@ -152,6 +155,12 @@ func New(cfg *config.Store, log *logging.Logger, db *store.Store, dataDir string
 
 // ImportFolder reads every workbook in a folder into a fresh Global draft.
 func (s *Service) ImportFolder(dir string, progress Progress) (*ImportResult, error) {
+	return s.ImportFolderCtx(context.Background(), dir, progress)
+}
+
+// ImportFolderCtx reads every workbook in a folder into a fresh Global draft,
+// stopping early if ctx is cancelled.
+func (s *Service) ImportFolderCtx(ctx context.Context, dir string, progress Progress) (*ImportResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("无法读取文件夹: %w", err)
@@ -170,13 +179,19 @@ func (s *Service) ImportFolder(dir string, progress Progress) (*ImportResult, er
 	}
 	sort.Strings(paths)
 	s.log.Info("导入", "扫描文件夹 %s，发现 %d 个源文件", dir, len(paths))
-	return s.ingest("import", paths, progress, ingestOptions{})
+	return s.ingest(ctx, "import", paths, progress, ingestOptions{})
 }
 
 // AddFiles adds workbooks to the open Global draft. With no draft it starts one:
 // from the current completed Global dataset (copy-on-write) when the week has
 // one, otherwise from the files themselves.
 func (s *Service) AddFiles(paths []string, progress Progress) (*ImportResult, error) {
+	return s.AddFilesCtx(context.Background(), paths, progress)
+}
+
+// AddFilesCtx adds workbooks to the open Global draft, stopping early if ctx
+// is cancelled.
+func (s *Service) AddFilesCtx(ctx context.Context, paths []string, progress Progress) (*ImportResult, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("未选择任何文件")
 	}
@@ -210,7 +225,7 @@ func (s *Service) AddFiles(paths []string, progress Progress) (*ImportResult, er
 			len(replaced), strings.Join(replaced, "、"))
 	}
 	s.log.Info("添加", "添加 %d 个源文件", len(paths))
-	res, err := s.ingest("add", paths, progress, ingestOptions{add: true, replace: replaced})
+	res, err := s.ingest(ctx, "add", paths, progress, ingestOptions{add: true, replace: replaced})
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +262,10 @@ type ingestOptions struct {
 //
 // The first workbook that reads cleanly defines the reference header. Every
 // other workbook must match it exactly.
-func (s *Service) ingest(action string, paths []string, progress Progress, opts ingestOptions) (*ImportResult, error) {
+func (s *Service) ingest(ctx context.Context, action string, paths []string, progress Progress, opts ingestOptions) (*ImportResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -294,6 +312,11 @@ func (s *Service) ingest(action string, paths []string, progress Progress, opts 
 	var templateSrc string
 
 	for i, p := range paths {
+		if ctx.Err() != nil {
+			res.Cancelled = true
+			s.log.Warn(logSource(action), "导入已手动停止：已处理 %d/%d 个文件，剩余 %d 个文件已跳过", i, len(paths), len(paths)-i)
+			break
+		}
 		if progress != nil {
 			progress("读取文件", i, len(paths))
 		}
@@ -384,6 +407,11 @@ func (s *Service) ingest(action string, paths []string, progress Progress, opts 
 	}
 
 	if canonical == nil || res.OK == 0 {
+		if res.Cancelled {
+			res.Draft = false
+			res.DurationMS = time.Since(start).Milliseconds()
+			return res, nil
+		}
 		return nil, fmt.Errorf("没有可用的源文件：%d 个文件全部读取失败", res.Failed)
 	}
 	targetWeek := canonical.FirstWeekCode()
@@ -428,6 +456,12 @@ func (s *Service) ingest(action string, paths []string, progress Progress, opts 
 	}
 	if stats.KeptRows == 0 {
 		_ = s.db.DiscardDraft(draft.ID)
+		if res.Cancelled {
+			res.Draft = false
+			res.DurationMS = time.Since(start).Milliseconds()
+			res.Warnings = append(res.Warnings, "数据清理后没有可用的 14 行数据组，已丢弃本次导入")
+			return res, nil
+		}
 		return nil, fmt.Errorf("数据清理后没有可用的 14 行数据组，已丢弃本次导入")
 	}
 	res.RowCount = stats.KeptRows
@@ -448,8 +482,13 @@ func (s *Service) ingest(action string, paths []string, progress Progress, opts 
 	if baseRows := countBase(ws, opts.add); baseRows > 0 {
 		label += fmt.Sprintf("（基于已完成版本 %d 行）", baseRows)
 	}
-	s.log.Success(src, "已写入%s：%d 个文件，%d 行（周码 %s）；点「完成 Global 导入」后生效",
-		label, res.OK, stats.KeptRows, targetWeek)
+	if res.Cancelled {
+		s.log.Warn(src, "导入已停止：已将已读取的 %d 个文件（%d 行，周码 %s）写入%s；点「完成 Global 导入」后生效",
+			res.OK, stats.KeptRows, targetWeek, label)
+	} else {
+		s.log.Success(src, "已写入%s：%d 个文件，%d 行（周码 %s）；点「完成 Global 导入」后生效",
+			label, res.OK, stats.KeptRows, targetWeek)
+	}
 	if len(res.Warnings) > 0 {
 		s.log.Warn(src, "共 %d 条提示，详见日志", len(res.Warnings))
 	}
